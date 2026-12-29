@@ -177,6 +177,38 @@
           <label for="photoOffsetY">Vertical Position: <strong id="photoOffsetYVal">0%</strong></label>
           <input type="range" id="photoOffsetY" min="-35" max="35" step="1" value="0">
         </div>
+
+        <div class="chroma-box" id="photoChromaBox">
+          <div class="chroma-head">
+            <label class="mini-check">
+              <input type="checkbox" id="photoChromaEnabled">
+              <span>Remove BG Color (Chroma Filter)</span>
+            </label>
+            <div class="chroma-presets">
+              <button type="button" class="chroma-chip" data-photo-chroma="#ffffff" title="Remove white">White</button>
+              <button type="button" class="chroma-chip" data-photo-chroma="#000000" title="Remove black">Black</button>
+              <button type="button" class="chroma-chip" data-photo-chroma="#00ff00" title="Remove green screen">Green</button>
+            </div>
+          </div>
+          <div class="chroma-row hidden" id="photoChromaControls">
+            <div class="checker-thumb" id="photoChromaThumb">PNG</div>
+            <div class="chroma-sliders">
+              <div class="chroma-color-line">
+                <label class="hint" for="photoChromaColor">Color:</label>
+                <input type="color" id="photoChromaColor" value="#ffffff">
+                <span class="hint" id="photoChromaColorHex">#ffffff</span>
+              </div>
+              <div class="range-row compact-range">
+                <label for="photoChromaTolerance">Tolerance: <strong id="photoChromaToleranceVal">35</strong></label>
+                <input type="range" id="photoChromaTolerance" min="0" max="150" step="1" value="35">
+              </div>
+              <div class="range-row compact-range">
+                <label for="photoChromaSoftness">Softness: <strong id="photoChromaSoftnessVal">15</strong></label>
+                <input type="range" id="photoChromaSoftness" min="0" max="50" step="1" value="15">
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       </div>
 
@@ -532,6 +564,29 @@
               <input type="file" id="inspImageInput" accept="image/png,image/jpeg,image/webp,image/gif">
               <span id="inspImageLabel">Upload Logo / Signature / Stamp</span>
             </label>
+            <div class="chroma-box mt-6" id="inspChromaBox">
+              <div class="chroma-head">
+                <span class="hint" style="font-weight:700;color:#1e293b;">Remove BG (Chroma)</span>
+                <div class="chroma-presets">
+                  <button type="button" class="chroma-chip" data-insp-chroma="#ffffff">White</button>
+                  <button type="button" class="chroma-chip" data-insp-chroma="#000000">Black</button>
+                  <button type="button" class="chroma-chip" data-insp-chroma="#00ff00">Green</button>
+                </div>
+              </div>
+              <div class="chroma-color-line mt-4">
+                <input type="color" id="inspChromaColor" value="#ffffff">
+                <label class="hint" for="inspChromaTolerance">Tol: <strong id="inspChromaToleranceVal">35</strong></label>
+                <input type="range" id="inspChromaTolerance" min="0" max="150" step="1" value="35" style="flex:1;">
+              </div>
+              <div class="range-row compact-range mt-4">
+                <label for="inspChromaSoftness">Softness: <strong id="inspChromaSoftnessVal">15</strong></label>
+                <input type="range" id="inspChromaSoftness" min="0" max="50" step="1" value="15">
+              </div>
+              <div class="layer-order-btns mt-6">
+                <button type="button" class="btn btn-primary btn-xs" id="btnApplyInspChroma">Apply Chroma</button>
+                <button type="button" class="btn btn-ghost btn-xs" id="btnResetInspChroma">Original</button>
+              </div>
+            </div>
             <button type="button" class="btn-link mt-4" id="btnClearInspImage">Remove element image</button>
           </div>
 

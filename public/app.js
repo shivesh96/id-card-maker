@@ -101,6 +101,8 @@ const state = {
   mode: 'generator',
   sideView: 'front',
   photoDataUrl: '',
+  photoRawDataUrl: '',
+  photoChroma: { enabled: false, color: '#ffffff', tolerance: 35, softness: 15 },
   lastSvg: { front: '', back: '' },
   renderTimer: null,
   renderSeq: 0,
@@ -110,6 +112,8 @@ const state = {
   activeTemplateObj: null,
   customFieldValues: {},
   elementImages: {},
+  elementImageRaw: {},
+  elementImageChroma: {},
   elementImageNames: {},
   editingCardId: null,
   editingCardFolder: '',
@@ -250,6 +254,15 @@ const els = {
   photoOffsetY: document.getElementById('photoOffsetY'),
   photoOffsetYVal: document.getElementById('photoOffsetYVal'),
   btnRemovePhoto: document.getElementById('btnRemovePhoto'),
+  photoChromaEnabled: document.getElementById('photoChromaEnabled'),
+  photoChromaControls: document.getElementById('photoChromaControls'),
+  photoChromaThumb: document.getElementById('photoChromaThumb'),
+  photoChromaColor: document.getElementById('photoChromaColor'),
+  photoChromaColorHex: document.getElementById('photoChromaColorHex'),
+  photoChromaTolerance: document.getElementById('photoChromaTolerance'),
+  photoChromaToleranceVal: document.getElementById('photoChromaToleranceVal'),
+  photoChromaSoftness: document.getElementById('photoChromaSoftness'),
+  photoChromaSoftnessVal: document.getElementById('photoChromaSoftnessVal'),
   sizePreset: document.getElementById('sizePreset'),
   widthMm: document.getElementById('widthMm'),
   heightMm: document.getElementById('heightMm'),
@@ -328,6 +341,13 @@ const els = {
   inspImageWrap: document.getElementById('inspImageWrap'),
   inspImageInput: document.getElementById('inspImageInput'),
   inspImageLabel: document.getElementById('inspImageLabel'),
+  inspChromaColor: document.getElementById('inspChromaColor'),
+  inspChromaTolerance: document.getElementById('inspChromaTolerance'),
+  inspChromaToleranceVal: document.getElementById('inspChromaToleranceVal'),
+  inspChromaSoftness: document.getElementById('inspChromaSoftness'),
+  inspChromaSoftnessVal: document.getElementById('inspChromaSoftnessVal'),
+  btnApplyInspChroma: document.getElementById('btnApplyInspChroma'),
+  btnResetInspChroma: document.getElementById('btnResetInspChroma'),
   btnClearInspImage: document.getElementById('btnClearInspImage'),
   inspFitWrap: document.getElementById('inspFitWrap'),
   inspFit: document.getElementById('inspFit'),
@@ -578,6 +598,144 @@ async function setDefaultTemplate(id) {
   }
 }
 
+/* ==================== CHROMA KEY (BACKGROUND COLOR REMOVAL) ==================== */
+function hexToRgb(hex) {
+  const clean = String(hex || '#ffffff').replace('#', '');
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.padEnd(6, 'f').slice(0, 6);
+  return {
+    r: parseInt(full.slice(0, 2), 16) || 0,
+    g: parseInt(full.slice(2, 4), 16) || 0,
+    b: parseInt(full.slice(4, 6), 16) || 0
+  };
+}
+
+async function applyChromaKey(dataUrl, options = {}) {
+  if (!dataUrl) return '';
+  const { color = '#ffffff', tolerance = 35, softness = 15 } = options;
+  const target = hexToRgb(color);
+  const tol = clampNum(tolerance, 0, 150, 35);
+  const soft = clampNum(softness, 0, 50, 15);
+  // Map tolerance (0–150) & softness (0–50) onto Euclidean RGB distance (0–441)
+  const tDist = tol * 2.2;
+  const sDist = soft * 2.2;
+
+  const img = await new Promise((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = () => reject(new Error('Could not decode image for chroma filter'));
+    el.src = dataUrl;
+  });
+
+  const maxSide = 1600;
+  let w = img.naturalWidth || img.width || 1;
+  let h = img.naturalHeight || img.height || 1;
+  if (Math.max(w, h) > maxSide) {
+    const ratio = maxSide / Math.max(w, h);
+    w = Math.max(1, Math.round(w * ratio));
+    h = Math.max(1, Math.round(h * ratio));
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, w, h);
+
+  const imageData = ctx.getImageData(0, 0, w, h);
+  const d = imageData.data;
+
+  for (let i = 0; i < d.length; i += 4) {
+    const a = d[i + 3];
+    if (a === 0) continue;
+    const dr = d[i] - target.r;
+    const dg = d[i + 1] - target.g;
+    const db = d[i + 2] - target.b;
+    const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+    if (dist <= tDist) {
+      d[i + 3] = 0;
+    } else if (sDist > 0 && dist < tDist + sDist) {
+      const factor = (dist - tDist) / sDist;
+      d[i + 3] = Math.round(a * factor);
+    }
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+function updatePhotoChromaThumb() {
+  if (!els.photoChromaThumb) return;
+  els.photoChromaThumb.innerHTML = '';
+  if (state.photoDataUrl) {
+    const img = document.createElement('img');
+    img.src = state.photoDataUrl;
+    img.alt = 'Photo preview';
+    els.photoChromaThumb.appendChild(img);
+  } else {
+    els.photoChromaThumb.textContent = 'PNG';
+  }
+}
+
+let photoChromaSeq = 0;
+async function reprocessPhotoChroma() {
+  const raw = state.photoRawDataUrl || state.photoDataUrl;
+  const cfg = state.photoChroma;
+  els.photoChromaControls.classList.toggle('hidden', !cfg.enabled);
+  els.photoChromaColor.value = cfg.color;
+  els.photoChromaColorHex.textContent = cfg.color;
+  els.photoChromaTolerance.value = String(cfg.tolerance);
+  els.photoChromaToleranceVal.textContent = String(cfg.tolerance);
+  els.photoChromaSoftness.value = String(cfg.softness);
+  els.photoChromaSoftnessVal.textContent = String(cfg.softness);
+
+  if (!raw) {
+    updatePhotoChromaThumb();
+    return;
+  }
+
+  const seq = ++photoChromaSeq;
+  if (!cfg.enabled) {
+    state.photoDataUrl = raw;
+    updatePhotoChromaThumb();
+    if (state.mode === 'designer') renderDesignerCanvas();
+    else scheduleRender();
+    return;
+  }
+
+  try {
+    const processed = await applyChromaKey(raw, cfg);
+    if (seq !== photoChromaSeq) return;
+    state.photoDataUrl = processed;
+    updatePhotoChromaThumb();
+    if (state.mode === 'designer') renderDesignerCanvas();
+    else scheduleRender();
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+const elementChromaSeq = {};
+async function reprocessElementImageChroma(elId, thumbEl) {
+  const raw = state.elementImageRaw[elId] || state.elementImages[elId];
+  if (!raw) return;
+  const cfg = state.elementImageChroma[elId] || { enabled: false, color: '#ffffff', tolerance: 35, softness: 15 };
+  const seq = (elementChromaSeq[elId] || 0) + 1;
+  elementChromaSeq[elId] = seq;
+
+  const result = cfg.enabled ? await applyChromaKey(raw, cfg) : raw;
+  if (elementChromaSeq[elId] !== seq) return;
+  state.elementImages[elId] = result;
+  if (thumbEl) {
+    thumbEl.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = result;
+    thumbEl.appendChild(img);
+  }
+  scheduleRender();
+}
+
 function getTemplateImageElements(tpl) {
   if (!tpl) return [];
   const items = [];
@@ -623,6 +781,8 @@ function renderGeneratorElementImages() {
     clearBtn.disabled = !state.elementImages[item.id];
     clearBtn.addEventListener('click', () => {
       delete state.elementImages[item.id];
+      delete state.elementImageRaw[item.id];
+      delete state.elementImageChroma[item.id];
       delete state.elementImageNames[item.id];
       renderGeneratorElementImages();
       scheduleRender();
@@ -668,10 +828,19 @@ function renderGeneratorElementImages() {
       }
       const reader = new FileReader();
       reader.onload = () => {
-        state.elementImages[item.id] = String(reader.result || '');
+        const rawUrl = String(reader.result || '');
+        state.elementImageRaw[item.id] = rawUrl;
+        state.elementImages[item.id] = rawUrl;
         state.elementImageNames[item.id] = file.name;
+        if (!state.elementImageChroma[item.id]) {
+          state.elementImageChroma[item.id] = { enabled: false, color: '#ffffff', tolerance: 35, softness: 15 };
+        }
         renderGeneratorElementImages();
-        scheduleRender();
+        if (state.elementImageChroma[item.id].enabled) {
+          reprocessElementImageChroma(item.id, null);
+        } else {
+          scheduleRender();
+        }
         showToast(`Loaded "${file.name}" for ${item.label}`, 'ok');
       };
       reader.readAsDataURL(file);
@@ -684,6 +853,115 @@ function renderGeneratorElementImages() {
 
     card.appendChild(head);
     card.appendChild(row);
+
+    // Chroma filter controls for each Logo / Stamp / Image
+    if (activeUrl) {
+      if (!state.elementImageRaw[item.id]) {
+        state.elementImageRaw[item.id] = activeUrl;
+      }
+      if (!state.elementImageChroma[item.id]) {
+        state.elementImageChroma[item.id] = { enabled: false, color: '#ffffff', tolerance: 35, softness: 15 };
+      }
+      const cfg = state.elementImageChroma[item.id];
+
+      const chromaBox = document.createElement('div');
+      chromaBox.className = 'chroma-box';
+
+      const cHead = document.createElement('div');
+      cHead.className = 'chroma-head';
+
+      const cToggleLabel = document.createElement('label');
+      cToggleLabel.className = 'mini-check';
+      const cToggle = document.createElement('input');
+      cToggle.type = 'checkbox';
+      cToggle.checked = Boolean(cfg.enabled);
+      const cToggleText = document.createElement('span');
+      cToggleText.textContent = 'Remove BG (Chroma)';
+      cToggleLabel.appendChild(cToggle);
+      cToggleLabel.appendChild(cToggleText);
+
+      const presets = document.createElement('div');
+      presets.className = 'chroma-presets';
+      [['White', '#ffffff'], ['Black', '#000000'], ['Green', '#00ff00']].forEach(([pLbl, pHex]) => {
+        const pb = document.createElement('button');
+        pb.type = 'button';
+        pb.className = 'chroma-chip';
+        pb.textContent = pLbl;
+        pb.addEventListener('click', () => {
+          cfg.enabled = true;
+          cfg.color = pHex;
+          cToggle.checked = true;
+          cColor.value = pHex;
+          cControls.classList.remove('hidden');
+          reprocessElementImageChroma(item.id, thumb);
+        });
+        presets.appendChild(pb);
+      });
+
+      cHead.appendChild(cToggleLabel);
+      cHead.appendChild(presets);
+
+      const cControls = document.createElement('div');
+      cControls.className = `chroma-sliders mt-6${cfg.enabled ? '' : ' hidden'}`;
+
+      const cLine = document.createElement('div');
+      cLine.className = 'chroma-color-line';
+      const cColor = document.createElement('input');
+      cColor.type = 'color';
+      cColor.value = cfg.color;
+      const cTolLabel = document.createElement('span');
+      cTolLabel.className = 'hint';
+      cTolLabel.textContent = `Tol: ${cfg.tolerance}`;
+      const cTol = document.createElement('input');
+      cTol.type = 'range';
+      cTol.min = '0';
+      cTol.max = '150';
+      cTol.value = String(cfg.tolerance);
+      cTol.style.flex = '1';
+      cLine.appendChild(cColor);
+      cLine.appendChild(cTolLabel);
+      cLine.appendChild(cTol);
+
+      const cSoftRow = document.createElement('div');
+      cSoftRow.className = 'range-row compact-range';
+      const cSoftLabel = document.createElement('label');
+      cSoftLabel.textContent = `Softness: ${cfg.softness}`;
+      const cSoft = document.createElement('input');
+      cSoft.type = 'range';
+      cSoft.min = '0';
+      cSoft.max = '50';
+      cSoft.value = String(cfg.softness);
+      cSoftRow.appendChild(cSoftLabel);
+      cSoftRow.appendChild(cSoft);
+
+      cControls.appendChild(cLine);
+      cControls.appendChild(cSoftRow);
+
+      cToggle.addEventListener('change', () => {
+        cfg.enabled = cToggle.checked;
+        cControls.classList.toggle('hidden', !cfg.enabled);
+        reprocessElementImageChroma(item.id, thumb);
+      });
+      cColor.addEventListener('input', () => {
+        cfg.color = cColor.value;
+        reprocessElementImageChroma(item.id, thumb);
+      });
+      cTol.addEventListener('input', () => {
+        cfg.tolerance = Number(cTol.value);
+        cTolLabel.textContent = `Tol: ${cfg.tolerance}`;
+        reprocessElementImageChroma(item.id, thumb);
+      });
+      cSoft.addEventListener('input', () => {
+        cfg.softness = Number(cSoft.value);
+        cSoftLabel.textContent = `Softness: ${cfg.softness}`;
+        reprocessElementImageChroma(item.id, thumb);
+      });
+
+      chromaBox.appendChild(cHead);
+      chromaBox.appendChild(cControls);
+      card.appendChild(chromaBox);
+    }
+
     els.elementImagesInputs.appendChild(card);
   });
 }
@@ -1919,18 +2197,56 @@ function bindEvents() {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      state.photoDataUrl = String(reader.result || '');
+      const rawUrl = String(reader.result || '');
+      state.photoRawDataUrl = rawUrl;
+      state.photoDataUrl = rawUrl;
       state.photoFileName = file.name;
       els.photoLabel.textContent = `Loaded: ${file.name}`;
-      if (state.mode === 'designer') renderDesignerCanvas();
-      else scheduleRender();
+      if (state.photoChroma.enabled) {
+        reprocessPhotoChroma();
+      } else {
+        updatePhotoChromaThumb();
+        if (state.mode === 'designer') renderDesignerCanvas();
+        else scheduleRender();
+      }
     };
     reader.readAsDataURL(file);
   });
 
+  // Photo Chroma Filter controls
+  els.photoChromaEnabled.addEventListener('change', () => {
+    state.photoChroma.enabled = els.photoChromaEnabled.checked;
+    reprocessPhotoChroma();
+  });
+  els.photoChromaColor.addEventListener('input', () => {
+    state.photoChroma.color = els.photoChromaColor.value;
+    reprocessPhotoChroma();
+  });
+  els.photoChromaTolerance.addEventListener('input', () => {
+    state.photoChroma.tolerance = Number(els.photoChromaTolerance.value);
+    reprocessPhotoChroma();
+  });
+  els.photoChromaSoftness.addEventListener('input', () => {
+    state.photoChroma.softness = Number(els.photoChromaSoftness.value);
+    reprocessPhotoChroma();
+  });
+  document.querySelectorAll('.chroma-chip[data-photo-chroma]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.photoChroma.enabled = true;
+      state.photoChroma.color = btn.dataset.photoChroma;
+      els.photoChromaEnabled.checked = true;
+      reprocessPhotoChroma();
+    });
+  });
+
   els.btnRemovePhoto.addEventListener('click', () => {
     state.photoDataUrl = '';
+    state.photoRawDataUrl = '';
     state.photoFileName = '';
+    state.photoChroma.enabled = false;
+    els.photoChromaEnabled.checked = false;
+    els.photoChromaControls.classList.add('hidden');
+    updatePhotoChromaThumb();
     els.photoInput.value = '';
     els.photoZoom.value = '1';
     els.photoOffsetY.value = '0';
@@ -1987,9 +2303,16 @@ function bindEvents() {
     els.notes.value = '';
     state.customFieldValues = {};
     state.elementImages = {};
+    state.elementImageRaw = {};
+    state.elementImageChroma = {};
     state.elementImageNames = {};
     state.photoDataUrl = '';
+    state.photoRawDataUrl = '';
     state.photoFileName = '';
+    state.photoChroma.enabled = false;
+    els.photoChromaEnabled.checked = false;
+    els.photoChromaControls.classList.add('hidden');
+    updatePhotoChromaThumb();
     els.photoInput.value = '';
     els.photoLabel.textContent = 'Click to choose a portrait photo (PNG / JPG / WebP)';
     renderGeneratorCustomFields();
@@ -2230,14 +2553,64 @@ function bindEvents() {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      updateSelectedElement((el) => { el.imageDataUrl = String(reader.result || ''); });
+      const url = String(reader.result || '');
+      updateSelectedElement((el) => {
+        el.imageDataUrl = url;
+        state.designer.inspImageRaw = state.designer.inspImageRaw || {};
+        state.designer.inspImageRaw[el.id] = url;
+      });
       els.inspImageLabel.textContent = 'Change element image';
       els.inspImageInput.value = '';
     };
     reader.readAsDataURL(file);
   });
+  els.inspChromaTolerance.addEventListener('input', () => {
+    els.inspChromaToleranceVal.textContent = els.inspChromaTolerance.value;
+  });
+  els.inspChromaSoftness.addEventListener('input', () => {
+    els.inspChromaSoftnessVal.textContent = els.inspChromaSoftness.value;
+  });
+  document.querySelectorAll('.chroma-chip[data-insp-chroma]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      els.inspChromaColor.value = btn.dataset.inspChroma;
+    });
+  });
+  els.btnApplyInspChroma.addEventListener('click', async () => {
+    const el = getSelectedElement();
+    if (!el || !el.imageDataUrl) {
+      showToast('Upload an element image first.', 'err');
+      return;
+    }
+    state.designer.inspImageRaw = state.designer.inspImageRaw || {};
+    if (!state.designer.inspImageRaw[el.id]) {
+      state.designer.inspImageRaw[el.id] = el.imageDataUrl;
+    }
+    try {
+      const processed = await applyChromaKey(state.designer.inspImageRaw[el.id], {
+        color: els.inspChromaColor.value,
+        tolerance: Number(els.inspChromaTolerance.value),
+        softness: Number(els.inspChromaSoftness.value)
+      });
+      updateSelectedElement((item) => { item.imageDataUrl = processed; });
+      showToast('Applied chroma background removal!', 'ok');
+    } catch (err) {
+      showToast(err.message, 'err');
+    }
+  });
+  els.btnResetInspChroma.addEventListener('click', () => {
+    const el = getSelectedElement();
+    if (!el) return;
+    const orig = state.designer.inspImageRaw?.[el.id];
+    if (orig) {
+      updateSelectedElement((item) => { item.imageDataUrl = orig; });
+      showToast('Restored original image');
+    }
+  });
   els.btnClearInspImage.addEventListener('click', () => {
-    updateSelectedElement((el) => { el.imageDataUrl = ''; });
+    updateSelectedElement((el) => {
+      el.imageDataUrl = '';
+      if (state.designer.inspImageRaw) delete state.designer.inspImageRaw[el.id];
+    });
     els.inspImageLabel.textContent = 'Upload Logo / Signature / Stamp';
   });
   els.inspFit.addEventListener('change', () => {
@@ -2617,9 +2990,16 @@ async function openSavedCardForEdit(id, folder = '') {
     state.editingCardFolder = card.folder || '';
     state.customFieldValues = { ...(card.customFields || {}) };
     state.elementImages = { ...(card.elementImages || {}) };
+    state.elementImageRaw = { ...(card.elementImages || {}) };
+    state.elementImageChroma = {};
     state.elementImageNames = { ...(card.elementImageNames || {}) };
     state.photoDataUrl = card.photoDataUrl || '';
+    state.photoRawDataUrl = card.photoDataUrl || '';
     state.photoFileName = card.photoName || '';
+    state.photoChroma.enabled = false;
+    els.photoChromaEnabled.checked = false;
+    els.photoChromaControls.classList.add('hidden');
+    updatePhotoChromaThumb();
     els.photoLabel.textContent = state.photoDataUrl ? `Loaded: ${card.photoName || 'Saved Photo'}` : 'Click to choose a portrait photo (PNG / JPG / WebP)';
 
     STANDARD_FIELDS.forEach((f) => {

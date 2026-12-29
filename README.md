@@ -14,6 +14,7 @@ A **zero-dependency Node.js** web application for designing, generating, saving,
 - **Hindi (Devanagari) fonts & EN→हि typing:** Turn on the `EN→हि (अ)` toggle and press `Space` / `Enter` after any English word to transliterate it to Hindi (uses Google Input Tools API with offline phonetic fallback).
 - **Photo upload** with zoom and vertical offset sliders.
 - **Per-card Logo / Stamp / Image uploads:** Any `Logo / Stamp` (`image`) element placed in a custom template automatically gets an upload control in Generator with a checkerboard transparency preview (supports transparent **PNG**, **WebP**, **GIF**, and **JPEG**), saved per card in `saved_cards/`.
+- **Chroma Filter (Background Color Removal):** Client-side canvas filter for **Photo Box**, **Logo / Stamp / Images**, and Designer element images — remove any target color (quick presets: `White`, `Black`, `Green`, or custom color picker) with adjustable **Tolerance** (`0–150`) and edge **Softness** (`0–50`), outputting a transparent PNG live.
 - **Size & DPI controls:** `CR80`, `Vertical Badge`, `Event Pass`, `Square Pass`, `Custom mm`, `96 / 150 / 300 DPI`, corner radius, and optional sample watermark.
 - **Exact-resolution export:** `PNG`, `JPEG`, `WebP`, or raw vector `SVG`.
 - **Save Card:** Saves the card in editable JSON format under `saved_cards/`.
