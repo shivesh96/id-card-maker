@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generic ID Card Maker — Custom Format Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Serif+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-badge">ID</div>
+      <div>
+        <h1>Generic ID Card Maker</h1>
+        <p class="subtitle">Live preview • Custom blank-image format designer • Import &amp; Export</p>
+      </div>
+    </div>
+
+    <nav class="mode-switch" role="tablist" aria-label="Workspace mode">
+      <button type="button" class="mode-btn active" id="tabGenerator" data-mode="generator">Generator</button>
+      <button type="button" class="mode-btn" id="tabDesigner" data-mode="designer">Designer</button>
+      <button type="button" class="mode-btn" id="tabCards" data-mode="cards">Saved Cards</button>
+      <button type="button" class="mode-btn" id="tabBulk" data-mode="bulk">Bulk Excel</button>
+      <button type="button" class="mode-btn" id="tabTools" data-mode="tools">Tools</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="btnImportGlobal" title="Import saved format (.json)">Import Format</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnSample">Load Sample</button>
+      <button type="button" class="btn btn-ghost btn-sm" id="btnReset">Reset</button>
+    </div>
+  </header>
+
+  <input type="file" id="importTemplateInput" accept=".json,application/json" hidden>
+
+  <!-- ==================== VIEW 1: CARD GENERATOR ==================== -->
+  <main class="workspace" id="generatorView">
+    <!-- Left Column: Form Controls -->
+    <section class="panel form-panel" aria-label="Card details">
+      <div class="template-picker-card">
+        <div class="section-head compact">
+          <h2>Active Format</h2>
+          <span class="hint" id="savedCountHint">0 custom</span>
+        </div>
+        <select id="activeTemplateSelect" aria-label="Select card format template">
+          <option value="builtin">Built-in Sample Format</option>
+        </select>
+        <div class="template-picker-actions">
+          <button type="button" class="btn btn-primary btn-xs" id="btnOpenDesignerNew">+ New Custom</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnEditSelectedTemplate" disabled>Edit Format</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnSetDefaultTemplate" title="Make this format the default on startup">★ Set Default</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnExportSelectedTemplate" disabled>Export JSON</button>
+        </div>
+      </div>
+
+      <div class="section-head">
+        <div>
+          <h2>Card Details</h2>
+          <div class="hint" id="editingCardBanner" style="display:none;color:#1d4ed8;font-weight:600;"></div>
+        </div>
+        <label class="hindi-toggle" title="Type English and press Space to convert to Hindi (Devanagari)">
+          <input type="checkbox" id="chkHindiTyping">
+          <span>EN→हि (अ)</span>
+        </label>
+      </div>
+
+      <div class="field-grid" id="standardFieldsGrid">
+        <label class="field span-2" data-field-key="orgName">
+          <span>Organization / Club Name</span>
+          <input type="text" id="orgName" maxlength="40" value="Cybolite Techservices Private Limited" placeholder="e.g. Cybolite Techservices Private Limited">
+        </label>
+
+        <label class="field" data-field-key="cardType">
+          <span>Card Type</span>
+          <select id="cardType">
+            <option value="MEMBER ID CARD">Member ID Card</option>
+            <option value="EMPLOYEE ID CARD">Employee ID Card</option>
+            <option value="STUDENT ID CARD">Student ID Card</option>
+            <option value="EVENT PASS">Event Pass</option>
+          </select>
+        </label>
+
+        <label class="field" id="themeFieldWrap">
+          <span>Color Theme</span>
+          <select id="theme">
+            <option value="ocean">Ocean Blue</option>
+            <option value="indigo">Slate Indigo</option>
+            <option value="teal">Emerald Teal</option>
+            <option value="slate">Charcoal Slate</option>
+          </select>
+        </label>
+
+        <label class="field span-2" data-field-key="fullName">
+          <span>Full Name</span>
+          <input type="text" id="fullName" maxlength="36" value="Shivesh Chandra" placeholder="Enter full name">
+        </label>
+
+        <label class="field" data-field-key="idCode">
+          <span>ID Code</span>
+          <input type="text" id="idCode" maxlength="20" value="1234-0101-9876" placeholder="e.g. EMP-102">
+        </label>
+
+        <label class="field" data-field-key="role">
+          <span>Role / Department</span>
+          <input type="text" id="role" maxlength="32" value="Software Learner" placeholder="e.g. Developer">
+        </label>
+
+        <label class="field" data-field-key="dob">
+          <span>DOB / Join Date</span>
+          <input type="text" id="dob" maxlength="20" value="1989-11-04" placeholder="YYYY-MM-DD">
+        </label>
+
+        <label class="field" data-field-key="validThru">
+          <span>Valid Thru</span>
+          <input type="text" id="validThru" maxlength="20" value="2028-12" placeholder="YYYY-MM">
+        </label>
+
+        <label class="field" data-field-key="groupInfo">
+          <span>Blood Group / Tag</span>
+          <input type="text" id="groupInfo" maxlength="16" value="O+" placeholder="e.g. O+">
+        </label>
+
+        <label class="field" data-field-key="phone">
+          <span>Phone</span>
+          <input type="text" id="phone" maxlength="20" value="+91 90000 00000" placeholder="+91 90000 00000">
+        </label>
+
+        <label class="field span-2" data-field-key="email">
+          <span>Email (Back side)</span>
+          <input type="email" id="email" maxlength="42" value="learner@example.com" placeholder="name@example.com">
+        </label>
+
+        <label class="field span-2" data-field-key="address">
+          <span>Address / Branch (Back side)</span>
+          <textarea id="address" rows="2" maxlength="120">Cybolite , Saharsa, Bihar 852201</textarea>
+        </label>
+
+        <label class="field span-2" data-field-key="notes">
+          <span>Back Card Note</span>
+          <textarea id="notes" rows="2" maxlength="160">Sample ID card created for personal learning and UI testing. Not a government-issued document.</textarea>
+        </label>
+      </div>
+
+      <!-- Dynamic Extra Fields from active Custom Template -->
+      <div id="customFieldsSection" class="hidden">
+        <hr class="divider">
+        <div class="section-head">
+          <h2>Custom Format Fields</h2>
+          <span class="hint">Defined by template</span>
+        </div>
+        <div class="field-grid" id="customFieldsInputs"></div>
+      </div>
+
+      <div id="photoUploadSection">
+      <hr class="divider">
+
+      <div class="section-head">
+        <h2>Photo Upload</h2>
+        <button type="button" class="btn-link" id="btnRemovePhoto">Clear Photo</button>
+      </div>
+
+      <div class="photo-controls">
+        <label class="file-drop" for="photoInput">
+          <input type="file" id="photoInput" accept="image/png,image/jpeg,image/webp,image/gif">
+          <span id="photoLabel">Click to choose a portrait photo (PNG / JPG / WebP)</span>
+        </label>
+
+        <div class="range-row">
+          <label for="photoZoom">Photo Zoom: <strong id="photoZoomVal">1.00×</strong></label>
+          <input type="range" id="photoZoom" min="1" max="2.5" step="0.05" value="1">
+        </div>
+
+        <div class="range-row">
+          <label for="photoOffsetY">Vertical Position: <strong id="photoOffsetYVal">0%</strong></label>
+          <input type="range" id="photoOffsetY" min="-35" max="35" step="1" value="0">
+        </div>
+      </div>
+      </div>
+
+      <hr class="divider">
+
+      <div class="section-head">
+        <h2>Size &amp; Output</h2>
+        <span class="hint" id="pixelSummary">1011 × 638 px</span>
+      </div>
+
+      <div class="field-grid">
+        <label class="field span-2">
+          <span>Card Size Preset</span>
+          <select id="sizePreset">
+            <option value="cr80">CR80 Standard ID (85.6 × 53.98 mm)</option>
+            <option value="vertical">Vertical Badge (54 × 86 mm)</option>
+            <option value="event">Event Pass (100 × 70 mm)</option>
+            <option value="square">Square Pass (70 × 70 mm)</option>
+            <option value="custom">Custom Size (mm)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Width (mm)</span>
+          <input type="number" id="widthMm" min="20" max="300" step="0.1" value="85.6">
+        </label>
+
+        <label class="field">
+          <span>Height (mm)</span>
+          <input type="number" id="heightMm" min="20" max="300" step="0.1" value="54">
+        </label>
+
+        <label class="field">
+          <span>DPI (Quality)</span>
+          <select id="dpi">
+            <option value="96">96 DPI (Screen)</option>
+            <option value="150">150 DPI (Medium)</option>
+            <option value="300" selected>300 DPI (Print Sharp)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Export Format</span>
+          <select id="exportFormat">
+            <option value="png">PNG (Lossless)</option>
+            <option value="jpeg">JPEG (Smaller)</option>
+            <option value="webp">WebP (Modern)</option>
+            <option value="svg">SVG (Vector API)</option>
+          </select>
+        </label>
+
+        <div class="range-row span-2">
+          <label for="cornerRadius">Corner Radius: <strong id="cornerRadiusVal">4%</strong></label>
+          <input type="range" id="cornerRadius" min="0" max="15" step="0.5" value="4">
+        </div>
+
+        <label class="check-row span-2">
+          <input type="checkbox" id="watermark" checked>
+          <span>Show diagonal “SAMPLE CARD” watermark</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Right Column: Live Preview & Export -->
+    <section class="panel preview-panel" aria-label="Live card preview">
+      <div class="preview-toolbar">
+        <div class="segmented" role="tablist" aria-label="Card side">
+          <button type="button" class="seg-btn active" data-side="front">Front</button>
+          <button type="button" class="seg-btn" data-side="back">Back</button>
+          <button type="button" class="seg-btn" data-side="both">Both</button>
+        </div>
+
+        <div class="zoom-control">
+          <label for="previewZoom">Preview</label>
+          <input type="range" id="previewZoom" min="50" max="130" step="5" value="95">
+          <span id="previewZoomVal">95%</span>
+        </div>
+      </div>
+
+      <div class="stage" id="previewStage">
+        <div class="card-slot" id="frontSlot">
+          <div class="slot-label">FRONT</div>
+          <div class="card-frame" id="frontPreview"></div>
+        </div>
+        <div class="card-slot hidden" id="backSlot">
+          <div class="slot-label">BACK</div>
+          <div class="card-frame" id="backPreview"></div>
+        </div>
+      </div>
+
+      <div class="export-bar">
+        <div class="meta-readout">
+          <div id="apiStatus" class="status-dot">Checking Node.js API…</div>
+          <div id="dimReadout" class="dim-text">85.6 × 54 mm • 1011 × 638 px @ 300 DPI</div>
+        </div>
+        <div class="export-actions">
+          <button type="button" class="btn btn-ghost" id="btnSaveCard" title="Save editable card data for later editing">Save Card</button>
+          <button type="button" class="btn btn-secondary" id="btnDownloadBack">Download Back</button>
+          <button type="button" class="btn btn-primary" id="btnDownloadFront">Download Front</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== VIEW 2: CUSTOM FORMAT DESIGNER ==================== -->
+  <main class="designer-workspace hidden" id="designerView">
+    <!-- Left Column: Template Settings, Background & Elements -->
+    <section class="panel designer-sidebar" aria-label="Format tools and layers">
+      <div class="section-head compact">
+        <h2>Format Setup</h2>
+        <button type="button" class="btn-link" id="btnDesignerNew">+ Blank Format</button>
+      </div>
+
+      <div class="field-grid">
+        <label class="field span-2">
+          <span>Format Name</span>
+          <input type="text" id="tplName" maxlength="60" value="My Custom Card" placeholder="e.g. School ID 2026">
+        </label>
+
+        <label class="field span-2">
+          <span>Size Preset</span>
+          <select id="tplSizePreset">
+            <option value="cr80">CR80 Horizontal (85.6 × 54 mm)</option>
+            <option value="vertical">Vertical Badge (54 × 86 mm)</option>
+            <option value="event">Event Pass (100 × 70 mm)</option>
+            <option value="square">Square (70 × 70 mm)</option>
+            <option value="custom">Custom (mm)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Width (mm)</span>
+          <input type="number" id="tplWidthMm" min="20" max="300" step="0.1" value="85.6">
+        </label>
+
+        <label class="field">
+          <span>Height (mm)</span>
+          <input type="number" id="tplHeightMm" min="20" max="300" step="0.1" value="54">
+        </label>
+
+        <label class="field">
+          <span>Default DPI</span>
+          <select id="tplDpi">
+            <option value="96">96 DPI</option>
+            <option value="150">150 DPI</option>
+            <option value="300" selected>300 DPI</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Corner (%)</span>
+          <input type="number" id="tplCornerRadius" min="0" max="15" step="0.5" value="3">
+        </label>
+      </div>
+
+      <hr class="divider slim">
+
+      <div class="section-head compact">
+        <h2>Blank Image (<span id="bgSideLabel">Front</span>)</h2>
+        <button type="button" class="btn-link" id="btnClearBg">Clear</button>
+      </div>
+
+      <label class="file-drop compact-drop" for="tplBgInput">
+        <input type="file" id="tplBgInput" accept="image/png,image/jpeg,image/webp,image/gif">
+        <span id="tplBgLabel">Upload Blank Front Image (PNG/JPG/WebP)</span>
+      </label>
+
+      <div class="field-grid mt-8">
+        <label class="field">
+          <span>Image Fit</span>
+          <select id="tplBgFit">
+            <option value="fill">Exact Fill</option>
+            <option value="cover">Cover (Crop)</option>
+            <option value="contain">Contain</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Card Color</span>
+          <input type="color" id="tplBgColor" value="#ffffff">
+        </label>
+      </div>
+      <button type="button" class="btn btn-ghost btn-xs full-w mt-6" id="btnMatchImageRatio" disabled>Match Card Ratio to Image</button>
+
+      <hr class="divider slim">
+
+      <div class="section-head compact">
+        <h2>Add Elements</h2>
+        <span class="hint">Click to place</span>
+      </div>
+
+      <div class="add-field-row">
+        <select id="addFieldSelect" aria-label="Select field to add">
+          <option value="fullName">Full Name</option>
+          <option value="orgName">Organization Name</option>
+          <option value="cardType">Card Type</option>
+          <option value="idCode">ID Code</option>
+          <option value="role">Role / Dept</option>
+          <option value="dob">DOB / Join Date</option>
+          <option value="validThru">Valid Thru</option>
+          <option value="groupInfo">Blood Group / Tag</option>
+          <option value="phone">Phone</option>
+          <option value="email">Email</option>
+          <option value="address">Address</option>
+          <option value="notes">Note / Instructions</option>
+        </select>
+        <button type="button" class="btn btn-primary btn-sm" id="btnAddField">+ Field</button>
+      </div>
+
+      <div class="tool-grid mt-8">
+        <button type="button" class="tool-btn" data-add="photo">Photo Box</button>
+        <button type="button" class="tool-btn" data-add="text">Static Text</button>
+        <button type="button" class="tool-btn" data-add="barcode">Barcode (39)</button>
+        <button type="button" class="tool-btn" data-add="qr">QR Box</button>
+        <button type="button" class="tool-btn" data-add="image">Logo / Stamp</button>
+        <button type="button" class="tool-btn" data-add="rect">Box / Line</button>
+      </div>
+
+      <button type="button" class="btn btn-secondary btn-xs full-w mt-8" id="btnEditSampleData">Edit Template Sample Data</button>
+
+      <hr class="divider slim">
+
+      <div class="section-head compact">
+        <h2>Extra Custom Fields</h2>
+      </div>
+      <div class="add-custom-field">
+        <input type="text" id="newCustomFieldLabel" placeholder="Field label (e.g. Father Name)" maxlength="36">
+        <button type="button" class="btn btn-secondary btn-sm" id="btnAddCustomField">Add</button>
+      </div>
+      <div id="customFieldsList" class="chip-list mt-6"></div>
+
+      <hr class="divider slim">
+
+      <div class="section-head compact">
+        <h2>Layers (<span id="layerCount">0</span>)</h2>
+        <span class="hint">Top = front</span>
+      </div>
+      <div id="layersList" class="layers-list"></div>
+
+      <hr class="divider slim">
+
+      <div class="section-head compact">
+        <h2>Saved Formats</h2>
+        <button type="button" class="btn-link" id="btnImportInDesigner">Import JSON</button>
+      </div>
+      <div id="savedTemplatesList" class="saved-list"></div>
+    </section>
+
+    <!-- Center Column: Interactive Drag & Drop Canvas -->
+    <section class="panel designer-center" aria-label="Format design canvas">
+      <div class="preview-toolbar">
+        <div class="segmented" role="tablist" aria-label="Designer side">
+          <button type="button" class="seg-btn active" data-dside="front">Front Side</button>
+          <button type="button" class="seg-btn" data-dside="back">Back Side</button>
+        </div>
+
+        <div class="toolbar-mid">
+          <label class="mini-check">
+            <input type="checkbox" id="chkSamplePreview">
+            <span>Sample Data</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="chkShowGrid" checked>
+            <span>Grid</span>
+          </label>
+          <label class="mini-check">
+            <input type="checkbox" id="chkSnapGrid" checked>
+            <span>Snap</span>
+          </label>
+        </div>
+
+        <div class="zoom-control">
+          <label for="designerZoom">Zoom</label>
+          <input type="range" id="designerZoom" min="50" max="170" step="5" value="100">
+          <span id="designerZoomVal">100%</span>
+        </div>
+      </div>
+
+      <div class="quick-align-bar">
+        <span class="hint" id="selectedSummary">Nothing selected — drag items on canvas or add from left</span>
+        <div class="align-actions">
+          <button type="button" class="btn btn-ghost btn-xs" id="btnCenterH" disabled>Center H</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnCenterV" disabled>Center V</button>
+          <button type="button" class="btn btn-ghost btn-xs" id="btnDuplicateEl" disabled>Duplicate</button>
+          <button type="button" class="btn btn-danger-ghost btn-xs" id="btnDeleteEl" disabled>Delete</button>
+        </div>
+      </div>
+
+      <div class="stage designer-stage" id="designerStage">
+        <div class="designer-canvas-wrap" id="designerCanvasWrap">
+          <div class="designer-canvas show-grid" id="designerCanvas">
+            <img class="canvas-bg-img hidden" id="canvasBgImg" alt="Uploaded blank template background">
+            <div class="canvas-empty-hint" id="canvasEmptyHint">
+              Upload a blank image from the left panel<br>or start adding fields, photo &amp; barcode directly
+            </div>
+            <div class="canvas-elements" id="canvasElements"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="export-bar designer-footer">
+        <div class="meta-readout">
+          <div class="dim-text" id="designerDimReadout">85.6 × 54 mm • Arrow keys nudge • Shift+Arrow faster • Del removes</div>
+        </div>
+        <div class="export-actions">
+          <button type="button" class="btn btn-ghost" id="btnExportTplFile">Download Format (.json)</button>
+          <button type="button" class="btn btn-secondary" id="btnSaveTemplate">Save Format</button>
+          <button type="button" class="btn btn-primary" id="btnUseTemplate">Save &amp; Use Format</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Element Properties Inspector -->
+    <section class="panel designer-inspector" aria-label="Selected element properties">
+      <div class="section-head compact">
+        <h2>Properties</h2>
+        <span class="hint" id="inspTypeBadge">—</span>
+      </div>
+
+      <div id="inspEmpty" class="insp-empty">
+        Click any placed element on the card canvas to adjust its position, size, font, color, border, or binding.
+      </div>
+
+      <div id="inspControls" class="hidden">
+        <div class="field-grid">
+          <label class="field span-2">
+            <span>Display Label</span>
+            <input type="text" id="inspLabel" maxlength="60">
+          </label>
+
+          <label class="field span-2" id="inspFieldKeyWrap">
+            <span>Data Field Binding</span>
+            <select id="inspFieldKey"></select>
+          </label>
+
+          <label class="field span-2" id="inspTextWrap">
+            <span id="inspTextLabel">Text / Placeholder</span>
+            <textarea id="inspText" rows="2" maxlength="400"></textarea>
+          </label>
+
+          <div class="span-2 hidden" id="inspImageWrap">
+            <label class="file-drop compact-drop" for="inspImageInput">
+              <input type="file" id="inspImageInput" accept="image/png,image/jpeg,image/webp,image/gif">
+              <span id="inspImageLabel">Upload Logo / Signature / Stamp</span>
+            </label>
+            <button type="button" class="btn-link mt-4" id="btnClearInspImage">Remove element image</button>
+          </div>
+
+          <label class="field span-2 hidden" id="inspFitWrap">
+            <span>Image Fit</span>
+            <select id="inspFit">
+              <option value="cover">Cover (Crop)</option>
+              <option value="contain">Contain (No Crop)</option>
+              <option value="fill">Stretch Fill</option>
+            </select>
+          </label>
+        </div>
+
+        <hr class="divider slim">
+        <div class="mini-head">Position &amp; Size (%)</div>
+        <div class="field-grid quad-compact">
+          <label class="field">
+            <span>X (%)</span>
+            <input type="number" id="inspX" step="0.5" min="-10" max="100">
+          </label>
+          <label class="field">
+            <span>Y (%)</span>
+            <input type="number" id="inspY" step="0.5" min="-10" max="100">
+          </label>
+          <label class="field">
+            <span>W (%)</span>
+            <input type="number" id="inspW" step="0.5" min="1" max="120">
+          </label>
+          <label class="field">
+            <span>H (%)</span>
+            <input type="number" id="inspH" step="0.5" min="1" max="120">
+          </label>
+        </div>
+
+        <div id="inspTypographyWrap">
+          <hr class="divider slim">
+          <div class="mini-head">Typography</div>
+          <div class="field-grid">
+            <label class="field span-2">
+              <span>Font Family</span>
+              <select id="inspFontFamily">
+                <option value="sans">Sans Serif (Inter / Segoe)</option>
+                <option value="arial">Arial / Helvetica</option>
+                <option value="serif">Serif (Georgia / Times)</option>
+                <option value="mono">Monospace (Courier)</option>
+                <option value="hindi">Hindi Sans (Noto Devanagari)</option>
+                <option value="hindiSerif">Hindi Serif (Devanagari)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Size (rel.)</span>
+              <input type="number" id="inspFontSize" min="8" max="160" step="1">
+            </label>
+
+            <label class="field">
+              <span>Weight</span>
+              <select id="inspFontWeight">
+                <option value="400">Regular (400)</option>
+                <option value="500">Medium (500)</option>
+                <option value="600">SemiBold (600)</option>
+                <option value="700">Bold (700)</option>
+                <option value="800">ExtraBold (800)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Align H</span>
+              <select id="inspTextAlign">
+                <option value="left">Left</option>
+                <option value="center">Center</option>
+                <option value="right">Right</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Align V</span>
+              <select id="inspVerticalAlign">
+                <option value="top">Top</option>
+                <option value="middle">Middle</option>
+                <option value="bottom">Bottom</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Line Height</span>
+              <input type="number" id="inspLineHeight" min="0.9" max="2.5" step="0.05">
+            </label>
+
+            <label class="field">
+              <span>Letter Space</span>
+              <input type="number" id="inspLetterSpacing" min="-2" max="20" step="0.5">
+            </label>
+
+            <div class="toggle-checks span-2">
+              <label class="mini-check"><input type="checkbox" id="inspItalic"> <span>Italic</span></label>
+              <label class="mini-check"><input type="checkbox" id="inspUppercase"> <span>UPPER</span></label>
+              <label class="mini-check"><input type="checkbox" id="inspWrap"> <span>Word Wrap</span></label>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider slim">
+        <div class="mini-head">Style &amp; Box</div>
+        <div class="field-grid">
+          <label class="field" id="inspColorWrap">
+            <span>Color / Barcode</span>
+            <input type="color" id="inspColor" value="#0f172a">
+          </label>
+
+          <label class="field">
+            <span>Opacity</span>
+            <input type="number" id="inspOpacity" min="0.1" max="1" step="0.05">
+          </label>
+
+          <label class="field">
+            <span>Box Fill</span>
+            <div class="color-combo">
+              <input type="color" id="inspBgColor" value="#ffffff">
+              <label class="mini-check"><input type="checkbox" id="inspBgTransparent" checked><span>None</span></label>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Border Color</span>
+            <div class="color-combo">
+              <input type="color" id="inspBorderColor" value="#1e293b">
+              <label class="mini-check"><input type="checkbox" id="inspBorderTransparent" checked><span>None</span></label>
+            </div>
+          </label>
+
+          <label class="field">
+            <span>Border (px)</span>
+            <input type="number" id="inspBorderWidth" min="0" max="24" step="0.5">
+          </label>
+
+          <label class="field">
+            <span>Radius (px)</span>
+            <input type="number" id="inspBorderRadius" min="0" max="500" step="2">
+          </label>
+
+          <label class="field span-2">
+            <span>Padding (px relative)</span>
+            <input type="number" id="inspPadding" min="0" max="80" step="1">
+          </label>
+        </div>
+
+        <hr class="divider slim">
+        <div class="layer-order-btns">
+          <button type="button" class="btn btn-secondary btn-xs" id="btnBringFront">Bring Forward</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btnSendBack">Send Backward</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== VIEW 3: SAVED EDITABLE CARDS ==================== -->
+  <main class="single-workspace hidden" id="cardsView">
+    <section class="panel full-panel">
+      <div class="section-head">
+        <div>
+          <h2>Saved Editable Cards</h2>
+          <p class="hint">All saved single and bulk-imported cards stored in <code>saved_cards/</code> (editable JSON format)</p>
+        </div>
+        <div class="topbar-actions">
+          <input type="text" id="cardsSearchInput" class="inline-search" placeholder="Search name, ID code, folder...">
+          <select id="cardsFolderFilter" class="inline-select">
+            <option value="">All Folders</option>
+          </select>
+          <button type="button" class="btn btn-danger-ghost btn-sm hidden" id="btnDeleteFolder">Delete Folder</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshCards">Refresh</button>
+        </div>
+      </div>
+      <div id="savedCardsGrid" class="cards-grid mt-8"></div>
+    </section>
+  </main>
+
+  <!-- ==================== VIEW 4: BULK EXCEL IMPORT ==================== -->
+  <main class="single-workspace hidden" id="bulkView">
+    <section class="panel full-panel">
+      <div class="section-head">
+        <div>
+          <h2>Bulk Card Creation (Excel / CSV Import)</h2>
+          <p class="hint">Photos use image filename only (e.g. <code>rahul.jpg</code>). Imported cards are saved inside a folder named after your Excel file under <code>saved_cards/&lt;ExcelName&gt;/</code>.</p>
+        </div>
+        <div class="topbar-actions">
+          <select id="bulkTemplateSelect" class="inline-select"></select>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDownloadSampleExcel">Download Sample Excel (.xlsx)</button>
+        </div>
+      </div>
+
+      <div class="bulk-sample-box mt-8">
+        <div class="mini-head">Sample Excel Format (for selected template)</div>
+        <div class="table-scroll">
+          <table class="data-table" id="bulkSampleTable"></table>
+        </div>
+      </div>
+
+      <div class="bulk-upload-grid mt-8">
+        <label class="file-drop" for="bulkExcelInput">
+          <input type="file" id="bulkExcelInput" accept=".xlsx,.csv">
+          <span id="bulkExcelLabel">1. Upload Excel (.xlsx) or CSV file</span>
+        </label>
+
+        <label class="file-drop" for="bulkPhotosInput">
+          <input type="file" id="bulkPhotosInput" accept="image/png,image/jpeg,image/webp,image/gif" multiple webkitdirectory>
+          <span id="bulkPhotosLabel">2. Select Photos Folder (matches image filename column)</span>
+        </label>
+      </div>
+
+      <div id="bulkPreviewSection" class="hidden mt-8">
+        <div class="section-head compact">
+          <div>
+            <h3 id="bulkPreviewTitle" style="margin:0;font-size:0.95rem;">Parsed Rows</h3>
+            <span class="hint" id="bulkFolderReadout">Target folder: saved_cards/...</span>
+          </div>
+          <div class="topbar-actions">
+            <button type="button" class="btn btn-primary" id="btnBulkSaveAll">Save All Cards to Folder</button>
+          </div>
+        </div>
+        <div class="table-scroll mt-6">
+          <table class="data-table" id="bulkPreviewTable"></table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== VIEW 5: TOOLS (QR READER & GENERATOR) ==================== -->
+  <main class="single-workspace hidden" id="toolsView">
+    <div class="tools-grid">
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>QR Code Reader (from Image)</h2>
+            <p class="hint">Upload, drag &amp; drop, or paste (Ctrl+V / Cmd+V) any image containing a QR code.</p>
+          </div>
+        </div>
+
+        <label class="file-drop qr-drop" for="qrReadInput" id="qrDropZone">
+          <input type="file" id="qrReadInput" accept="image/png,image/jpeg,image/webp,image/gif">
+          <span id="qrReadLabel">Click, drop image here, or paste screenshot to scan QR</span>
+        </label>
+
+        <div class="qr-reader-preview hidden mt-8" id="qrReaderPreviewWrap">
+          <img id="qrReaderImg" alt="Uploaded QR image">
+        </div>
+
+        <div class="mt-8">
+          <div class="mini-head">Decoded Result</div>
+          <textarea id="qrReadResult" rows="4" readonly placeholder="Scanned QR text will appear here..."></textarea>
+          <div class="topbar-actions mt-6">
+            <button type="button" class="btn btn-secondary btn-sm" id="btnCopyQrResult" disabled>Copy Text</button>
+            <a id="btnOpenQrLink" class="btn btn-primary btn-sm hidden" target="_blank" rel="noopener noreferrer">Open Link</a>
+          </div>
+          <div id="qrReadStatus" class="hint mt-6"></div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="section-head">
+          <div>
+            <h2>Quick QR Code Generator</h2>
+            <p class="hint">Generate a crisp vector QR SVG from any text or Hindi/Unicode string.</p>
+          </div>
+        </div>
+        <div class="field-grid">
+          <label class="field span-2">
+            <span>QR Text / URL / Data</span>
+            <textarea id="toolQrText" rows="3" placeholder="Enter text, URL, ID details...">https://example.com/id/1234-0101-9876</textarea>
+          </label>
+          <label class="field">
+            <span>Foreground Color</span>
+            <input type="color" id="toolQrFg" value="#0f172a">
+          </label>
+          <label class="field">
+            <span>Background Color</span>
+            <input type="color" id="toolQrBg" value="#ffffff">
+          </label>
+        </div>
+        <div class="qr-gen-preview mt-8" id="toolQrPreview"></div>
+        <div class="topbar-actions mt-8">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadToolQrSvg">Download SVG</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnDownloadToolQrPng">Download PNG</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ==================== MODAL: TEMPLATE SAMPLE DATA ==================== -->
+  <div class="modal-backdrop hidden" id="sampleDataModal" role="dialog" aria-modal="true" aria-label="Template sample data">
+    <div class="modal-card">
+      <div class="section-head">
+        <h2>Template Sample Data</h2>
+        <button type="button" class="icon-mini-btn" id="btnCloseSampleModal">×</button>
+      </div>
+      <p class="hint">These values are used for Designer preview, "Load Sample" in Generator, and Sample Excel rows.</p>
+      <div class="field-grid mt-8" id="sampleDataFields"></div>
+      <div class="modal-footer mt-8">
+        <button type="button" class="btn btn-ghost" id="btnCancelSampleModal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnApplySampleModal">Apply to Template</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

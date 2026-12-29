@@ -1,0 +1,14 @@
+{
+  "name": "generic-id-card-maker",
+  "version": "1.0.0",
+  "description": "Generic ID card maker built with Node.js (zero external dependencies) for learning form handling, live preview, size adjustment, and dynamic image generation.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}
