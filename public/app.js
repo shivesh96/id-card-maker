@@ -109,6 +109,8 @@ const state = {
   activeTemplateId: 'builtin',
   activeTemplateObj: null,
   customFieldValues: {},
+  elementImages: {},
+  elementImageNames: {},
   editingCardId: null,
   editingCardFolder: '',
   photoFileName: '',
@@ -175,6 +177,8 @@ const els = {
   customFieldsSection: document.getElementById('customFieldsSection'),
   customFieldsInputs: document.getElementById('customFieldsInputs'),
   photoUploadSection: document.getElementById('photoUploadSection'),
+  elementImagesSection: document.getElementById('elementImagesSection'),
+  elementImagesInputs: document.getElementById('elementImagesInputs'),
   chkHindiTyping: document.getElementById('chkHindiTyping'),
   editingCardBanner: document.getElementById('editingCardBanner'),
   btnSaveCard: document.getElementById('btnSaveCard'),
@@ -430,6 +434,7 @@ function collectPayload(side) {
     address: els.address.value,
     notes: els.notes.value,
     customFields: state.customFieldValues,
+    elementImages: state.elementImages,
     photoDataUrl: state.photoDataUrl,
     photoZoom: Number(els.photoZoom.value),
     photoOffsetY: Number(els.photoOffsetY.value),
@@ -573,6 +578,116 @@ async function setDefaultTemplate(id) {
   }
 }
 
+function getTemplateImageElements(tpl) {
+  if (!tpl) return [];
+  const items = [];
+  for (const side of ['front', 'back']) {
+    for (const el of tpl.sides?.[side]?.elements || []) {
+      if (el.type === 'image') {
+        items.push({
+          id: el.id,
+          side,
+          label: el.label || 'Logo / Stamp',
+          defaultImage: el.imageDataUrl || ''
+        });
+      }
+    }
+  }
+  return items;
+}
+
+function renderGeneratorElementImages() {
+  const tpl = state.activeTemplateId !== 'builtin' ? state.activeTemplateObj : null;
+  const items = getTemplateImageElements(tpl);
+  if (!els.elementImagesSection || !els.elementImagesInputs) return;
+  els.elementImagesInputs.innerHTML = '';
+
+  if (items.length === 0) {
+    els.elementImagesSection.classList.add('hidden');
+    return;
+  }
+
+  els.elementImagesSection.classList.remove('hidden');
+  items.forEach((item) => {
+    const card = document.createElement('div');
+    card.className = 'element-image-card';
+
+    const head = document.createElement('div');
+    head.className = 'element-image-head';
+    const title = document.createElement('span');
+    title.textContent = `${item.label} (${item.side === 'front' ? 'Front' : 'Back'})`;
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'btn-link';
+    clearBtn.textContent = state.elementImages[item.id] ? 'Reset' : 'Clear';
+    clearBtn.disabled = !state.elementImages[item.id];
+    clearBtn.addEventListener('click', () => {
+      delete state.elementImages[item.id];
+      delete state.elementImageNames[item.id];
+      renderGeneratorElementImages();
+      scheduleRender();
+    });
+    head.appendChild(title);
+    head.appendChild(clearBtn);
+
+    const row = document.createElement('div');
+    row.className = 'element-image-row';
+
+    const thumb = document.createElement('div');
+    thumb.className = 'checker-thumb';
+    const activeUrl = state.elementImages[item.id] || item.defaultImage;
+    if (activeUrl) {
+      const img = document.createElement('img');
+      img.src = activeUrl;
+      img.alt = item.label;
+      thumb.appendChild(img);
+    } else {
+      thumb.textContent = 'PNG';
+    }
+
+    const drop = document.createElement('label');
+    drop.className = 'file-drop compact-drop';
+    drop.style.flex = '1';
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/webp,image/gif,image/jpeg';
+    const span = document.createElement('span');
+    span.textContent = state.elementImageNames[item.id]
+      ? `Uploaded: ${state.elementImageNames[item.id]}`
+      : item.defaultImage
+        ? 'Using template image (click to replace)'
+        : 'Upload transparent PNG / WebP / JPG';
+
+    input.addEventListener('change', () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      if (file.size > 4 * 1024 * 1024) {
+        showToast('Please choose an image smaller than 4 MB.', 'err');
+        input.value = '';
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        state.elementImages[item.id] = String(reader.result || '');
+        state.elementImageNames[item.id] = file.name;
+        renderGeneratorElementImages();
+        scheduleRender();
+        showToast(`Loaded "${file.name}" for ${item.label}`, 'ok');
+      };
+      reader.readAsDataURL(file);
+    });
+
+    drop.appendChild(input);
+    drop.appendChild(span);
+    row.appendChild(thumb);
+    row.appendChild(drop);
+
+    card.appendChild(head);
+    card.appendChild(row);
+    els.elementImagesInputs.appendChild(card);
+  });
+}
+
 async function selectActiveTemplate(id, preserveCardFields = false) {
   if (!id || id === 'builtin') {
     state.activeTemplateId = 'builtin';
@@ -585,6 +700,7 @@ async function selectActiveTemplate(id, preserveCardFields = false) {
     updateDefaultTemplateButton();
     updateGeneratorVisibleFields();
     renderGeneratorCustomFields();
+    renderGeneratorElementImages();
     refreshPreviews();
     return;
   }
@@ -608,6 +724,7 @@ async function selectActiveTemplate(id, preserveCardFields = false) {
     updateDefaultTemplateButton();
     updateGeneratorVisibleFields();
     renderGeneratorCustomFields();
+    renderGeneratorElementImages();
     refreshPreviews();
   } catch (err) {
     showToast(`Could not load format: ${err.message}`, 'err');
@@ -1869,11 +1986,14 @@ function bindEvents() {
     els.address.value = '';
     els.notes.value = '';
     state.customFieldValues = {};
+    state.elementImages = {};
+    state.elementImageNames = {};
     state.photoDataUrl = '';
     state.photoFileName = '';
     els.photoInput.value = '';
     els.photoLabel.textContent = 'Click to choose a portrait photo (PNG / JPG / WebP)';
     renderGeneratorCustomFields();
+    renderGeneratorElementImages();
     scheduleRender();
   });
 
@@ -2373,7 +2493,9 @@ async function saveCurrentCard() {
     photoZoom: Number(els.photoZoom.value) || 1,
     photoOffsetY: Number(els.photoOffsetY.value) || 0,
     fields,
-    customFields: state.customFieldValues
+    customFields: state.customFieldValues,
+    elementImages: state.elementImages,
+    elementImageNames: state.elementImageNames
   };
 
   try {
@@ -2494,6 +2616,8 @@ async function openSavedCardForEdit(id, folder = '') {
     state.editingCardId = card.id;
     state.editingCardFolder = card.folder || '';
     state.customFieldValues = { ...(card.customFields || {}) };
+    state.elementImages = { ...(card.elementImages || {}) };
+    state.elementImageNames = { ...(card.elementImageNames || {}) };
     state.photoDataUrl = card.photoDataUrl || '';
     state.photoFileName = card.photoName || '';
     els.photoLabel.textContent = state.photoDataUrl ? `Loaded: ${card.photoName || 'Saved Photo'}` : 'Click to choose a portrait photo (PNG / JPG / WebP)';

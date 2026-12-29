@@ -13,6 +13,7 @@ A **zero-dependency Node.js** web application for designing, generating, saving,
 - **Used-fields-only mode:** When a custom template is active, only the standard/custom fields (and Photo Upload) actually placed in that template are shown.
 - **Hindi (Devanagari) fonts & EN→हि typing:** Turn on the `EN→हि (अ)` toggle and press `Space` / `Enter` after any English word to transliterate it to Hindi (uses Google Input Tools API with offline phonetic fallback).
 - **Photo upload** with zoom and vertical offset sliders.
+- **Per-card Logo / Stamp / Image uploads:** Any `Logo / Stamp` (`image`) element placed in a custom template automatically gets an upload control in Generator with a checkerboard transparency preview (supports transparent **PNG**, **WebP**, **GIF**, and **JPEG**), saved per card in `saved_cards/`.
 - **Size & DPI controls:** `CR80`, `Vertical Badge`, `Event Pass`, `Square Pass`, `Custom mm`, `96 / 150 / 300 DPI`, corner radius, and optional sample watermark.
 - **Exact-resolution export:** `PNG`, `JPEG`, `WebP`, or raw vector `SVG`.
 - **Save Card:** Saves the card in editable JSON format under `saved_cards/`.

@@ -1266,3 +1266,64 @@ input[type="color"] {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== GENERATOR LOGO / STAMP TRANSPARENT IMAGE UPLOADS ==================== */
+.element-images-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.element-image-card {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.element-image-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.element-image-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.checker-thumb {
+  width: 56px;
+  height: 56px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+    linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.checker-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}

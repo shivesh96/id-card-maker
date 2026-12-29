@@ -291,6 +291,21 @@ function sanitizeCardRecord(raw, fallbackFolder = '') {
       if (sk) customFields[sk] = String(v ?? '').slice(0, 400);
     }
   }
+  const elementImages = {};
+  if (raw.elementImages && typeof raw.elementImages === 'object' && !Array.isArray(raw.elementImages)) {
+    for (const [k, v] of Object.entries(raw.elementImages).slice(0, 24)) {
+      const sk = sanitizeFieldKey(k);
+      const safeUrl = sanitizeImageDataUrl(v);
+      if (sk && safeUrl) elementImages[sk] = safeUrl;
+    }
+  }
+  const elementImageNames = {};
+  if (raw.elementImageNames && typeof raw.elementImageNames === 'object' && !Array.isArray(raw.elementImageNames)) {
+    for (const [k, v] of Object.entries(raw.elementImageNames).slice(0, 24)) {
+      const sk = sanitizeFieldKey(k);
+      if (sk) elementImageNames[sk] = safeText(v, 120, '');
+    }
+  }
   const now = new Date().toISOString();
   return {
     schema: 'id-card-record-v1',
@@ -311,6 +326,8 @@ function sanitizeCardRecord(raw, fallbackFolder = '') {
     photoOffsetY: Number(clamp(raw.photoOffsetY, -40, 40, 0).toFixed(1)),
     fields,
     customFields,
+    elementImages,
+    elementImageNames,
     createdAt: raw.createdAt || now,
     updatedAt: now
   };
@@ -655,7 +672,10 @@ function renderCustomCardSvg(input, rawTemplate) {
     }
 
     if (el.type === 'image') {
-      const imgUrl = el.imageDataUrl || '';
+      const overrideUrl = input.elementImages && typeof input.elementImages === 'object'
+        ? sanitizeImageDataUrl(input.elementImages[el.id])
+        : '';
+      const imgUrl = overrideUrl || el.imageDataUrl || '';
       defs.push(`<clipPath id="${clipId}"><rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${rad.toFixed(2)}" ry="${rad.toFixed(2)}"/></clipPath>`);
       const parts = [];
       if (hasBg) {
