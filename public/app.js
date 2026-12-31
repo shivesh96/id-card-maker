@@ -23,6 +23,27 @@ const SAMPLE_DEFAULTS = {
   notes: 'Sample ID card created for personal learning and UI testing. Not a government-issued document.'
 };
 
+const QR_ECC_MAX_BYTES = { L: 2953, M: 2331, Q: 1663, H: 1273 };
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function darkenHex(hex, factor = 0.84) {
+  const clean = String(hex || '#1d4ed8').replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean.padEnd(6, '0').slice(0, 6);
+  const clampByte = (n) => Math.max(0, Math.min(255, Math.round(n)));
+  const r = clampByte(parseInt(full.slice(0, 2), 16) * factor);
+  const g = clampByte(parseInt(full.slice(2, 4), 16) * factor);
+  const b = clampByte(parseInt(full.slice(4, 6), 16) * factor);
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
 const STANDARD_FIELDS = [
   { key: 'fullName', label: 'Full Name' },
   { key: 'orgName', label: 'Organization Name' },
@@ -108,6 +129,21 @@ const state = {
   renderSeq: 0,
   savedTemplates: [],
   defaultTemplateId: 'builtin',
+  branding: {
+    appName: 'ID Card Studio',
+    tagline: 'Custom Card Designer, Bulk Import & QR Studio',
+    badgeText: 'ID',
+    logoDataUrl: '',
+    primaryColor: '#000000',
+    accentColor: '#9D9D9E',
+    footerText: '',
+    defaultOrgName: 'Cybolite Techservices Pvt. Ltd.',
+    cardFooterText: 'OFFICIAL IDENTITY CARD • RETURN IF FOUND',
+    sampleBadgeText: '',
+    watermarkText: 'SAMPLE CARD',
+    defaultWatermark: false
+  },
+  brandingLogoDraft: '',
   activeTemplateId: 'builtin',
   activeTemplateObj: null,
   customFieldValues: {},
@@ -121,6 +157,9 @@ const state = {
   savedCards: [],
   savedCardFolders: [],
   qrCache: new Map(),
+  lastQrReaderUrl: '',
+  lastToolQrUrl: '',
+  lastToolQrMeta: null,
   bulk: {
     templateId: 'builtin',
     folderName: '',
@@ -154,6 +193,32 @@ function showToast(msg, kind = '') {
 
 const els = {
   // Topbar / Modes
+  pageTitle: document.getElementById('pageTitle'),
+  brandBadge: document.getElementById('brandBadge'),
+  brandAppName: document.getElementById('brandAppName'),
+  brandTagline: document.getElementById('brandTagline'),
+  appFooter: document.getElementById('appFooter'),
+  btnOpenBranding: document.getElementById('btnOpenBranding'),
+  brandingModal: document.getElementById('brandingModal'),
+  btnCloseBrandingModal: document.getElementById('btnCloseBrandingModal'),
+  btnCancelBrandingModal: document.getElementById('btnCancelBrandingModal'),
+  btnSaveBranding: document.getElementById('btnSaveBranding'),
+  btnResetBranding: document.getElementById('btnResetBranding'),
+  brandInputAppName: document.getElementById('brandInputAppName'),
+  brandInputBadgeText: document.getElementById('brandInputBadgeText'),
+  brandInputTagline: document.getElementById('brandInputTagline'),
+  brandLogoThumb: document.getElementById('brandLogoThumb'),
+  brandLogoInput: document.getElementById('brandLogoInput'),
+  brandLogoLabel: document.getElementById('brandLogoLabel'),
+  btnClearBrandLogo: document.getElementById('btnClearBrandLogo'),
+  brandInputPrimaryColor: document.getElementById('brandInputPrimaryColor'),
+  brandInputAccentColor: document.getElementById('brandInputAccentColor'),
+  brandInputFooterText: document.getElementById('brandInputFooterText'),
+  brandInputDefaultOrg: document.getElementById('brandInputDefaultOrg'),
+  brandInputCardFooter: document.getElementById('brandInputCardFooter'),
+  brandInputSampleBadge: document.getElementById('brandInputSampleBadge'),
+  brandInputWatermarkText: document.getElementById('brandInputWatermarkText'),
+  brandInputDefaultWatermark: document.getElementById('brandInputDefaultWatermark'),
   tabGenerator: document.getElementById('tabGenerator'),
   tabDesigner: document.getElementById('tabDesigner'),
   tabCards: document.getElementById('tabCards'),
@@ -224,11 +289,15 @@ const els = {
   qrReaderImg: document.getElementById('qrReaderImg'),
   qrReadResult: document.getElementById('qrReadResult'),
   btnCopyQrResult: document.getElementById('btnCopyQrResult'),
+  btnClearQrResult: document.getElementById('btnClearQrResult'),
   btnOpenQrLink: document.getElementById('btnOpenQrLink'),
   qrReadStatus: document.getElementById('qrReadStatus'),
   toolQrText: document.getElementById('toolQrText'),
+  toolQrEcc: document.getElementById('toolQrEcc'),
+  toolQrPngSize: document.getElementById('toolQrPngSize'),
   toolQrFg: document.getElementById('toolQrFg'),
   toolQrBg: document.getElementById('toolQrBg'),
+  toolQrMeta: document.getElementById('toolQrMeta'),
   toolQrPreview: document.getElementById('toolQrPreview'),
   btnDownloadToolQrSvg: document.getElementById('btnDownloadToolQrSvg'),
   btnDownloadToolQrPng: document.getElementById('btnDownloadToolQrPng'),
@@ -1474,8 +1543,10 @@ function syncDesignerSetupInputs() {
 function getCanvasDisplaySize() {
   const tpl = state.designer.template;
   const ratio = Math.max(0.25, Math.min(4, tpl.widthMm / Math.max(1, tpl.heightMm)));
-  const maxBaseW = 620;
-  const maxBaseH = 440;
+  const stageEl = document.getElementById('designerStage');
+  const stageW = stageEl && stageEl.clientWidth > 0 ? stageEl.clientWidth - 28 : window.innerWidth - 48;
+  const maxBaseW = Math.max(220, Math.min(620, stageW));
+  const maxBaseH = window.innerWidth <= 640 ? 360 : 440;
   let baseW = maxBaseW;
   let baseH = baseW / ratio;
   if (baseH > maxBaseH) {
@@ -2020,6 +2091,35 @@ function moveLayerOrder(delta) {
 
 /* ==================== BIND EVENTS ==================== */
 function bindEvents() {
+  // Branding modal
+  els.btnOpenBranding.addEventListener('click', openBrandingModal);
+  els.btnCloseBrandingModal.addEventListener('click', closeBrandingModal);
+  els.btnCancelBrandingModal.addEventListener('click', closeBrandingModal);
+  els.btnSaveBranding.addEventListener('click', saveBrandingSettings);
+  els.btnResetBranding.addEventListener('click', resetBrandingSettings);
+  els.btnClearBrandLogo.addEventListener('click', () => {
+    state.brandingLogoDraft = '';
+    updateBrandingLogoThumb();
+    els.brandLogoInput.value = '';
+    els.brandLogoLabel.textContent = 'Upload custom brand logo';
+  });
+  els.brandLogoInput.addEventListener('change', () => {
+    const file = els.brandLogoInput.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Please choose a brand logo smaller than 2 MB.', 'err');
+      els.brandLogoInput.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.brandingLogoDraft = String(reader.result || '');
+      updateBrandingLogoThumb();
+      els.brandLogoLabel.textContent = `Loaded: ${file.name}`;
+    };
+    reader.readAsDataURL(file);
+  });
+
   // Mode tabs
   els.tabGenerator.addEventListener('click', () => setMode('generator'));
   els.tabDesigner.addEventListener('click', () => setMode('designer'));
@@ -2103,12 +2203,17 @@ function bindEvents() {
     if (!els.qrReadResult.value) return;
     navigator.clipboard?.writeText(els.qrReadResult.value).then(() => showToast('Copied QR text!', 'ok'));
   });
+  els.btnClearQrResult.addEventListener('click', clearQrReader);
 
   // Tools: QR Generator
-  [els.toolQrText, els.toolQrFg, els.toolQrBg].forEach((el) => {
+  [els.toolQrText, els.toolQrEcc, els.toolQrFg, els.toolQrBg].forEach((el) => {
     el.addEventListener('input', () => {
       clearTimeout(state.toolQrTimer);
       state.toolQrTimer = setTimeout(renderToolQrPreview, 180);
+    });
+    el.addEventListener('change', () => {
+      clearTimeout(state.toolQrTimer);
+      state.toolQrTimer = setTimeout(renderToolQrPreview, 80);
     });
   });
   els.btnDownloadToolQrSvg.addEventListener('click', () => downloadToolQr('svg'));
@@ -2273,7 +2378,7 @@ function bindEvents() {
       return;
     }
     Object.entries(SAMPLE_DEFAULTS).forEach(([key, val]) => {
-      els[key].value = val;
+      els[key].value = key === 'orgName' ? (state.branding.defaultOrgName || val) : val;
     });
     if (state.activeTemplateId === 'builtin') {
       els.sizePreset.value = 'cr80';
@@ -2281,7 +2386,7 @@ function bindEvents() {
       els.heightMm.value = 54;
       els.dpi.value = '300';
       els.cornerRadius.value = '4';
-      els.watermark.checked = true;
+      els.watermark.checked = Boolean(state.branding.defaultWatermark);
     }
     scheduleRender();
   });
@@ -2703,6 +2808,16 @@ function bindEvents() {
     }
   });
 
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (state.mode === 'designer') {
+        renderDesignerCanvas();
+      }
+    }, 120);
+  });
+
   // Keyboard nudging in designer
   window.addEventListener('keydown', (e) => {
     if (state.mode !== 'designer') return;
@@ -2722,13 +2837,161 @@ function bindEvents() {
   });
 }
 
+/* ==================== WHITELABEL BRANDING ==================== */
+function applyBranding(rawBranding) {
+  const b = { ...state.branding, ...(rawBranding || {}) };
+  state.branding = b;
+  if (els.pageTitle) {
+    els.pageTitle.textContent = b.tagline ? `${b.appName} — ${b.tagline}` : b.appName;
+  }
+  if (els.brandAppName) els.brandAppName.textContent = b.appName || 'ID Card Studio';
+  if (els.brandTagline) els.brandTagline.textContent = b.tagline || '';
+  if (els.brandBadge) {
+    els.brandBadge.innerHTML = '';
+    if (b.logoDataUrl) {
+      const img = document.createElement('img');
+      img.src = b.logoDataUrl;
+      img.alt = b.appName || 'Brand Logo';
+      els.brandBadge.appendChild(img);
+    } else {
+      els.brandBadge.textContent = (b.badgeText || 'ID').slice(0, 4).toUpperCase();
+    }
+  }
+  if (b.primaryColor) {
+    document.documentElement.style.setProperty('--primary', b.primaryColor);
+    document.documentElement.style.setProperty('--primary-hover', darkenHex(b.primaryColor, 0.85));
+    const metaTheme = document.getElementById('themeColorMeta');
+    if (metaTheme) metaTheme.setAttribute('content', b.primaryColor);
+  }
+  if (b.accentColor) {
+    document.documentElement.style.setProperty('--accent', b.accentColor);
+  }
+  if (els.appFooter) {
+    if (b.footerText) {
+      els.appFooter.textContent = b.footerText;
+      els.appFooter.classList.remove('hidden');
+    } else {
+      els.appFooter.classList.add('hidden');
+    }
+  }
+  if (b.defaultOrgName && !state.editingCardId && els.orgName.value === 'Acme Organization') {
+    els.orgName.value = b.defaultOrgName;
+  }
+}
+
+function updateBrandingLogoThumb() {
+  if (!els.brandLogoThumb) return;
+  els.brandLogoThumb.innerHTML = '';
+  if (state.brandingLogoDraft) {
+    const img = document.createElement('img');
+    img.src = state.brandingLogoDraft;
+    img.alt = 'Brand Logo Preview';
+    els.brandLogoThumb.appendChild(img);
+  } else {
+    els.brandLogoThumb.textContent = (els.brandInputBadgeText.value || 'ID').slice(0, 4).toUpperCase();
+  }
+}
+
+function openBrandingModal() {
+  const b = state.branding;
+  els.brandInputAppName.value = b.appName || '';
+  els.brandInputBadgeText.value = b.badgeText || 'ID';
+  els.brandInputTagline.value = b.tagline || '';
+  state.brandingLogoDraft = b.logoDataUrl || '';
+  els.brandLogoLabel.textContent = b.logoDataUrl ? 'Logo loaded (click to replace)' : 'Upload custom brand logo';
+  updateBrandingLogoThumb();
+  els.brandInputPrimaryColor.value = /^#[0-9a-fA-F]{6}$/.test(b.primaryColor) ? b.primaryColor : '#1d4ed8';
+  els.brandInputAccentColor.value = /^#[0-9a-fA-F]{6}$/.test(b.accentColor) ? b.accentColor : '#0284c7';
+  els.brandInputFooterText.value = b.footerText || '';
+  els.brandInputDefaultOrg.value = b.defaultOrgName || '';
+  els.brandInputCardFooter.value = b.cardFooterText || '';
+  els.brandInputSampleBadge.value = b.sampleBadgeText || '';
+  els.brandInputWatermarkText.value = b.watermarkText || 'SAMPLE CARD';
+  els.brandInputDefaultWatermark.checked = Boolean(b.defaultWatermark);
+  els.brandingModal.classList.remove('hidden');
+  document.body.classList.add('modal-open');
+}
+
+function closeBrandingModal() {
+  els.brandingModal.classList.add('hidden');
+  document.body.classList.remove('modal-open');
+}
+
+async function saveBrandingSettings() {
+  const branding = {
+    appName: els.brandInputAppName.value.trim() || 'ID Card Studio',
+    badgeText: (els.brandInputBadgeText.value.trim() || 'ID').slice(0, 4).toUpperCase(),
+    tagline: els.brandInputTagline.value.trim(),
+    logoDataUrl: state.brandingLogoDraft,
+    primaryColor: els.brandInputPrimaryColor.value,
+    accentColor: els.brandInputAccentColor.value,
+    footerText: els.brandInputFooterText.value.trim(),
+    defaultOrgName: els.brandInputDefaultOrg.value.trim() || 'Acme Organization',
+    cardFooterText: els.brandInputCardFooter.value.trim(),
+    sampleBadgeText: els.brandInputSampleBadge.value.trim(),
+    watermarkText: els.brandInputWatermarkText.value.trim() || 'SAMPLE CARD',
+    defaultWatermark: els.brandInputDefaultWatermark.checked
+  };
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ branding })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not save branding');
+    applyBranding(data.branding);
+    els.watermark.checked = Boolean(data.branding.defaultWatermark);
+    closeBrandingModal();
+    refreshPreviews();
+    showToast('Whitelabel branding saved!', 'ok');
+  } catch (err) {
+    showToast(`Save failed: ${err.message}`, 'err');
+  }
+}
+
+async function resetBrandingSettings() {
+  if (!confirm('Reset all whitelabel branding settings back to defaults?')) return;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resetBranding: true })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Could not reset branding');
+    applyBranding(data.branding);
+    els.watermark.checked = Boolean(data.branding.defaultWatermark);
+    closeBrandingModal();
+    refreshPreviews();
+    showToast('Branding reset to defaults', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+async function loadSettings() {
+  try {
+    const res = await fetch('/api/settings');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.defaultTemplateId) state.defaultTemplateId = data.defaultTemplateId;
+    if (data.branding) {
+      applyBranding(data.branding);
+      els.watermark.checked = Boolean(data.branding.defaultWatermark);
+    }
+  } catch {
+    // Keep defaults
+  }
+}
+
 /* ==================== QR HELPERS ==================== */
-async function fetchQrBlobUrl(text, sizePx = 220, color = '#0f172a', bgColor = '#ffffff') {
+async function fetchQrBlobUrl(text, sizePx = 220, color = '#0f172a', bgColor = '#ffffff', ecc = 'M') {
   try {
     const res = await fetch('/api/qr-svg', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, sizePx, color, bgColor })
+      body: JSON.stringify({ text, sizePx, color, bgColor, ecc, autoFallbackEcc: true })
     });
     if (!res.ok) return '';
     const svg = await res.text();
@@ -2826,10 +3089,12 @@ function openSampleDataModal() {
     els.sampleDataFields.appendChild(label);
   });
   els.sampleDataModal.classList.remove('hidden');
+  document.body.classList.add('modal-open');
 }
 
 function closeSampleDataModal() {
   els.sampleDataModal.classList.add('hidden');
+  document.body.classList.remove('modal-open');
 }
 
 function applySampleDataModal() {
@@ -2945,9 +3210,9 @@ function renderSavedCards() {
     const meta = document.createElement('div');
     meta.className = 'saved-card-meta';
     meta.innerHTML = `
-      <span>Format: <strong>${c.templateName}</strong></span>
-      ${c.idCode ? `<span>ID: ${c.idCode}</span>` : ''}
-      <span>Photo: ${c.hasPhoto ? `✅ ${c.photoName || 'Attached'}` : 'None'}</span>
+      <span>Format: <strong>${escapeHtml(c.templateName)}</strong></span>
+      ${c.idCode ? `<span>ID: ${escapeHtml(c.idCode)}</span>` : ''}
+      <span>Photo: ${c.hasPhoto ? `✅ ${escapeHtml(c.photoName || 'Attached')}` : 'None'}</span>
     `;
     tile.appendChild(meta);
 
@@ -3082,8 +3347,8 @@ async function renderBulkSampleTable() {
   }
 
   els.bulkSampleTable.innerHTML = `
-    <thead><tr>${cols.map((c) => `<th>${c}</th>`).join('')}</tr></thead>
-    <tbody><tr>${row.map((v) => `<td>${v}</td>`).join('')}</tr></tbody>
+    <thead><tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join('')}</tr></thead>
+    <tbody><tr>${row.map((v) => `<td>${escapeHtml(v)}</td>`).join('')}</tr></tbody>
   `;
 }
 
@@ -3091,9 +3356,12 @@ async function handleBulkExcelUpload(file) {
   try {
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-    const base64Data = btoa(binary);
+    const chunkSize = 0x8000;
+    const chunks = [];
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+    }
+    const base64Data = btoa(chunks.join(''));
 
     const res = await fetch('/api/bulk/parse', {
       method: 'POST',
@@ -3107,7 +3375,7 @@ async function handleBulkExcelUpload(file) {
     state.bulk.headers = data.headers || [];
     state.bulk.rows = data.rows || [];
     els.bulkExcelLabel.textContent = `Loaded: ${file.name} (${data.rowCount} rows)`;
-    els.bulkFolderReadout.textContent = `Target folder: saved_cards/${data.folderName}/`;
+    els.bulkFolderReadout.textContent = `Target folder: saved_cards/${data.folderName}/${data.rowCount > 500 ? ' • Showing first 500 rows max' : ''}`;
     els.bulkPreviewTitle.textContent = `Parsed ${data.rowCount} Row(s)`;
     els.bulkPreviewSection.classList.remove('hidden');
     renderBulkPreviewTable();
@@ -3134,9 +3402,9 @@ function renderBulkPreviewTable() {
   const rows = state.bulk.rows.slice(0, 50);
   const photoCol = headers.find((h) => /^photo|image$/i.test(h));
 
-  const ths = headers.map((h) => `<th>${h}</th>`).join('') + (photoCol ? '<th>Photo Match</th>' : '');
+  const ths = headers.map((h) => `<th>${escapeHtml(h)}</th>`).join('') + (photoCol ? '<th>Photo Match</th>' : '');
   const trs = rows.map((r) => {
-    const tds = headers.map((h) => `<td>${r[h] || ''}</td>`).join('');
+    const tds = headers.map((h) => `<td>${escapeHtml(r[h] || '')}</td>`).join('');
     let matchCell = '';
     if (photoCol) {
       const fn = String(r[photoCol] || '').trim().toLowerCase();
@@ -3228,41 +3496,153 @@ async function saveBulkBatch() {
 }
 
 /* ==================== TOOLS: QR READER & GENERATOR ==================== */
+function clearQrReader() {
+  if (state.lastQrReaderUrl) {
+    URL.revokeObjectURL(state.lastQrReaderUrl);
+    state.lastQrReaderUrl = '';
+  }
+  els.qrReaderImg.removeAttribute('src');
+  els.qrReaderPreviewWrap.classList.add('hidden');
+  els.qrReadInput.value = '';
+  els.qrReadLabel.textContent = 'Click, drop image here, or paste screenshot to scan QR';
+  els.qrReadResult.value = '';
+  els.btnCopyQrResult.disabled = true;
+  els.btnClearQrResult.disabled = true;
+  els.btnOpenQrLink.classList.add('hidden');
+  els.btnOpenQrLink.removeAttribute('href');
+  els.qrReadStatus.textContent = '';
+}
+
+function scanCanvasWithJsQr(img, targetWidth, targetHeight, smooth = true) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(targetWidth));
+  canvas.height = Math.max(1, Math.round(targetHeight));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = smooth;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return window.jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'attemptBoth'
+  });
+}
+
+function addQuietMarginAndScanJsQr(img, targetWidth, targetHeight, marginPx = 24) {
+  const w = Math.max(1, Math.round(targetWidth));
+  const h = Math.max(1, Math.round(targetHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = w + marginPx * 2;
+  canvas.height = h + marginPx * 2;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, marginPx, marginPx, w, h);
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return window.jsQR(imageData.data, imageData.width, imageData.height, {
+    inversionAttempts: 'attemptBoth'
+  });
+}
+
 async function decodeQrFromImageFile(file) {
+  if (state.lastQrReaderUrl) {
+    URL.revokeObjectURL(state.lastQrReaderUrl);
+  }
   const url = URL.createObjectURL(file);
+  state.lastQrReaderUrl = url;
   els.qrReaderImg.src = url;
   els.qrReaderPreviewWrap.classList.remove('hidden');
   els.qrReadLabel.textContent = `Scanning: ${file.name || 'Pasted image'}...`;
   els.qrReadResult.value = '';
   els.btnCopyQrResult.disabled = true;
+  els.btnClearQrResult.disabled = false;
   els.btnOpenQrLink.classList.add('hidden');
-  els.qrReadStatus.textContent = '';
+  els.btnOpenQrLink.removeAttribute('href');
+  els.qrReadStatus.textContent = 'Scanning image...';
 
   try {
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
-      i.onerror = reject;
+      i.onerror = () => reject(new Error('Could not load image file'));
       i.src = url;
     });
 
-    if (!('BarcodeDetector' in window)) {
-      els.qrReadStatus.textContent = 'This browser does not support native BarcodeDetector. Please use Chrome, Edge, or Safari.';
-      els.qrReadLabel.textContent = 'Click, drop image here, or paste screenshot to scan QR';
-      return;
+    const natW = img.naturalWidth || img.width || 0;
+    const natH = img.naturalHeight || img.height || 0;
+    if (!natW || !natH) throw new Error('Image has invalid dimensions');
+
+    let decodedValues = [];
+    let engineUsed = '';
+
+    // Primary offline pure-JS decoder (works across Windows/Linux/macOS in ALL browsers)
+    if (typeof window.jsQR === 'function') {
+      const maxDim = Math.max(natW, natH);
+      const candidates = [];
+
+      // Pass 1: native (capped at 2200px to keep decoding fast)
+      if (maxDim <= 2200) {
+        candidates.push({ w: natW, h: natH, smooth: maxDim > 500 });
+      } else {
+        const s = 2200 / maxDim;
+        candidates.push({ w: natW * s, h: natH * s, smooth: true });
+      }
+      // Pass 2: upscaled crisp pass for tiny QR images
+      if (maxDim < 400) {
+        const scale = Math.min(4, Math.ceil(600 / maxDim));
+        candidates.push({ w: natW * scale, h: natH * scale, smooth: false });
+      }
+      // Pass 3: downscaled passes for large/noisy phone photos or dense QR
+      [1400, 900, 600].forEach((limit) => {
+        if (maxDim > limit) {
+          const s = limit / maxDim;
+          candidates.push({ w: natW * s, h: natH * s, smooth: true });
+        }
+      });
+
+      let match = null;
+      for (const c of candidates) {
+        match = scanCanvasWithJsQr(img, c.w, c.h, c.smooth);
+        if (match && match.data) break;
+      }
+      // Pass 4: white quiet-zone padding for tightly cropped QR images
+      if (!match || !match.data) {
+        const s = maxDim > 1400 ? 1400 / maxDim : (maxDim < 320 ? Math.min(3, 480 / maxDim) : 1);
+        match = addQuietMarginAndScanJsQr(img, natW * s, natH * s, 32);
+      }
+
+      if (match && match.data) {
+        decodedValues = [match.data];
+        engineUsed = `jsQR${match.version ? ` (v${match.version})` : ''}`;
+      }
     }
 
-    const detector = new BarcodeDetector({ formats: ['qr_code'] });
-    const results = await detector.detect(img);
-    if (!results.length) {
-      els.qrReadStatus.textContent = 'No QR code detected in this image. Try a sharper or closer crop.';
+    // Secondary fallback: browser BarcodeDetector (if available and jsQR didn't find anything)
+    if (!decodedValues.length && 'BarcodeDetector' in window) {
+      try {
+        const detector = new BarcodeDetector({ formats: ['qr_code'] });
+        const results = await detector.detect(img);
+        if (results && results.length) {
+          decodedValues = results.map((r) => r.rawValue).filter(Boolean);
+          engineUsed = 'BarcodeDetector';
+        }
+      } catch {
+        // Ignore unsupported BarcodeDetector error
+      }
+    }
+
+    if (!decodedValues.length) {
+      els.qrReadStatus.textContent = 'No QR code detected in this image. Try a sharper, well-lit image with a white border around the QR code.';
       els.qrReadLabel.textContent = 'Try another image';
       return;
     }
-    const text = results.map((r) => r.rawValue).join('\n---\n');
+
+    const text = decodedValues.join('\n---\n');
+    const byteLen = new TextEncoder().encode(text).length;
     els.qrReadResult.value = text;
     els.btnCopyQrResult.disabled = false;
-    els.qrReadStatus.textContent = `✅ Decoded ${results.length} QR code(s).`;
+    els.qrReadStatus.textContent = `✅ Decoded ${decodedValues.length} QR code(s) • ${byteLen} bytes • Engine: ${engineUsed}`;
     els.qrReadLabel.textContent = `Scanned: ${file.name || 'Pasted image'}`;
     if (/^https?:\/\/\S+$/i.test(text.trim())) {
       els.btnOpenQrLink.href = text.trim();
@@ -3271,59 +3651,150 @@ async function decodeQrFromImageFile(file) {
     showToast('QR code decoded!', 'ok');
   } catch (err) {
     els.qrReadStatus.textContent = `Scan failed: ${err.message}`;
+    els.qrReadLabel.textContent = 'Click, drop image here, or paste screenshot to scan QR';
   }
 }
 
 async function renderToolQrPreview() {
-  const text = els.toolQrText.value || 'ID-CARD';
-  const url = await fetchQrBlobUrl(text, 260, els.toolQrFg.value, els.toolQrBg.value);
-  if (!url) return;
-  els.toolQrPreview.innerHTML = '';
-  const img = document.createElement('img');
-  img.src = url;
-  img.alt = 'Generated QR code preview';
-  els.toolQrPreview.appendChild(img);
+  const text = els.toolQrText.value.length > 0 ? els.toolQrText.value : 'ID-CARD';
+  const requestedEcc = els.toolQrEcc ? els.toolQrEcc.value : 'M';
+  const requestedBytes = new TextEncoder().encode(text).length;
+  const maxForEcc = QR_ECC_MAX_BYTES[requestedEcc] || 2331;
+
+  try {
+    const res = await fetch('/api/qr-svg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        sizePx: 360,
+        color: els.toolQrFg.value,
+        bgColor: els.toolQrBg.value,
+        ecc: requestedEcc,
+        autoFallbackEcc: true,
+        quietModules: 4
+      })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      els.toolQrPreview.innerHTML = `<div class="hint" style="color:#b91c1c;text-align:center;">${escapeHtml(errData.error || 'Could not generate QR code')}</div>`;
+      if (els.toolQrMeta) {
+        els.toolQrMeta.textContent = `⚠ ${requestedBytes} / ${maxForEcc} bytes — ${errData.error || 'Too large for QR code'}`;
+        els.toolQrMeta.className = 'qr-meta-bar err mt-6';
+      }
+      state.lastToolQrMeta = null;
+      return;
+    }
+
+    const version = res.headers.get('X-QR-Version') || '?';
+    const actualEcc = res.headers.get('X-QR-ECC') || requestedEcc;
+    const byteLen = Number(res.headers.get('X-QR-Bytes') || requestedBytes);
+    const totalModules = Number(res.headers.get('X-QR-Modules') || 0);
+    state.lastToolQrMeta = { version, actualEcc, byteLen, totalModules };
+
+    const svg = await res.text();
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    if (state.lastToolQrUrl) URL.revokeObjectURL(state.lastToolQrUrl);
+    state.lastToolQrUrl = url;
+
+    els.toolQrPreview.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = 'Generated QR code preview';
+    els.toolQrPreview.appendChild(img);
+
+    if (els.toolQrMeta) {
+      const downgraded = actualEcc !== requestedEcc;
+      const maxCap = QR_ECC_MAX_BYTES[actualEcc] || 2953;
+      els.toolQrMeta.textContent = downgraded
+        ? `⚠ ${byteLen} / ${maxCap} bytes • Version ${version} (${totalModules}×${totalModules}) • ECC auto-switched ${requestedEcc}→${actualEcc}`
+        : `✅ ${byteLen} / ${maxCap} bytes • Version ${version} (${totalModules}×${totalModules}) • ECC ${actualEcc}`;
+      els.toolQrMeta.className = `qr-meta-bar ${downgraded ? 'warn' : 'ok'} mt-6`;
+    }
+  } catch (err) {
+    if (els.toolQrMeta) {
+      els.toolQrMeta.textContent = `⚠ Error: ${err.message}`;
+      els.toolQrMeta.className = 'qr-meta-bar err mt-6';
+    }
+  }
 }
 
 async function downloadToolQr(format) {
-  const text = els.toolQrText.value || 'ID-CARD';
-  const res = await fetch('/api/qr-svg', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, sizePx: 600, color: els.toolQrFg.value, bgColor: els.toolQrBg.value })
-  });
-  const svg = await res.text();
-  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
+  const text = els.toolQrText.value.length > 0 ? els.toolQrText.value : 'ID-CARD';
+  const requestedEcc = els.toolQrEcc ? els.toolQrEcc.value : 'M';
+  const selectedSize = els.toolQrPngSize ? els.toolQrPngSize.value : 'auto';
+  const reqPx = selectedSize === 'auto' ? 1200 : Number(selectedSize) || 1200;
 
-  if (format === 'svg') {
-    triggerDownload(url, 'qr-code.svg');
-    setTimeout(() => URL.revokeObjectURL(url), 500);
-    return;
+  try {
+    const res = await fetch('/api/qr-svg', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text,
+        sizePx: reqPx,
+        color: els.toolQrFg.value,
+        bgColor: els.toolQrBg.value,
+        ecc: requestedEcc,
+        autoFallbackEcc: true,
+        quietModules: 4
+      })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.error || 'Could not generate QR code');
+    }
+
+    const totalModules = Number(res.headers.get('X-QR-Modules') || 100);
+    const svg = await res.text();
+    const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    if (format === 'svg') {
+      triggerDownload(url, 'qr-code.svg');
+      setTimeout(() => URL.revokeObjectURL(url), 500);
+      showToast('Downloaded qr-code.svg', 'ok');
+      return;
+    }
+
+    const outPx = selectedSize === 'auto'
+      ? Math.min(2400, Math.max(800, Math.ceil(totalModules * Math.max(4, Math.floor(1200 / Math.max(1, totalModules))))))
+      : reqPx;
+
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Could not rasterize QR SVG'));
+      i.src = url;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = outPx;
+    canvas.height = outPx;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = els.toolQrBg.value || '#ffffff';
+    ctx.fillRect(0, 0, outPx, outPx);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, outPx, outPx);
+    triggerDownload(canvas.toDataURL('image/png'), `qr-code-${outPx}px.png`);
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded qr-code-${outPx}px.png`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
   }
-  const img = await new Promise((resolve, reject) => {
-    const i = new Image();
-    i.onload = () => resolve(i);
-    i.onerror = reject;
-    i.src = url;
-  });
-  const canvas = document.createElement('canvas');
-  canvas.width = 600;
-  canvas.height = 600;
-  canvas.getContext('2d').drawImage(img, 0, 0);
-  triggerDownload(canvas.toDataURL('image/png'), 'qr-code.png');
-  URL.revokeObjectURL(url);
 }
 
 async function checkHealth() {
   try {
     const res = await fetch('/api/health');
     if (res.ok) {
-      els.apiStatus.textContent = 'Node.js API connected';
+      const data = await res.json().catch(() => ({}));
+      els.apiStatus.textContent = data.service ? `${data.service} API connected` : 'API connected';
       els.apiStatus.className = 'status-dot ok';
     }
   } catch {
-    els.apiStatus.textContent = 'Node.js API unreachable';
+    els.apiStatus.textContent = 'Server API unreachable';
     els.apiStatus.className = 'status-dot err';
   }
 }
@@ -3332,6 +3803,7 @@ async function init() {
   bindEvents();
   updateSideVisibility();
   updateReadouts();
+  await loadSettings();
   await checkHealth();
   await loadTemplatesList();
   // Auto-load default template if configured

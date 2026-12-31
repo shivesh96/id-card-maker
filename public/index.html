@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Generic ID Card Maker — Custom Format Studio</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" id="themeColorMeta" content="#1d4ed8">
+  <title id="pageTitle">ID Card Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&family=Noto+Serif+Devanagari:wght@400;600;700&display=swap" rel="stylesheet">
@@ -12,22 +13,23 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-badge">ID</div>
+      <div class="brand-badge" id="brandBadge">ID</div>
       <div>
-        <h1>Generic ID Card Maker</h1>
-        <p class="subtitle">Live preview • Custom blank-image format designer • Import &amp; Export</p>
+        <h1 id="brandAppName">ID Card Studio</h1>
+        <p class="subtitle" id="brandTagline">Custom Card Designer, Bulk Import &amp; QR Studio</p>
       </div>
     </div>
 
     <nav class="mode-switch" role="tablist" aria-label="Workspace mode">
       <button type="button" class="mode-btn active" id="tabGenerator" data-mode="generator">Generator</button>
       <button type="button" class="mode-btn" id="tabDesigner" data-mode="designer">Designer</button>
-      <button type="button" class="mode-btn" id="tabCards" data-mode="cards">Saved Cards</button>
-      <button type="button" class="mode-btn" id="tabBulk" data-mode="bulk">Bulk Excel</button>
+      <button type="button" class="mode-btn" id="tabCards" data-mode="cards"><span class="label-full">Saved Cards</span><span class="label-short">Saved</span></button>
+      <button type="button" class="mode-btn" id="tabBulk" data-mode="bulk"><span class="label-full">Bulk Excel</span><span class="label-short">Bulk</span></button>
       <button type="button" class="mode-btn" id="tabTools" data-mode="tools">Tools</button>
     </nav>
 
     <div class="topbar-actions">
+      <button type="button" class="btn btn-ghost btn-sm" id="btnOpenBranding" title="Customize whitelabel branding">Branding</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnImportGlobal" title="Import saved format (.json)">Import Format</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnSample">Load Sample</button>
       <button type="button" class="btn btn-ghost btn-sm" id="btnReset">Reset</button>
@@ -70,7 +72,7 @@
       <div class="field-grid" id="standardFieldsGrid">
         <label class="field span-2" data-field-key="orgName">
           <span>Organization / Club Name</span>
-          <input type="text" id="orgName" maxlength="40" value="Cybolite Techservices Private Limited" placeholder="e.g. Cybolite Techservices Private Limited">
+          <input type="text" id="orgName" maxlength="48" value="Acme Organization" placeholder="e.g. Acme Organization">
         </label>
 
         <label class="field" data-field-key="cardType">
@@ -105,7 +107,7 @@
 
         <label class="field" data-field-key="role">
           <span>Role / Department</span>
-          <input type="text" id="role" maxlength="32" value="Software Learner" placeholder="e.g. Developer">
+          <input type="text" id="role" maxlength="32" value="Software Engineer" placeholder="e.g. Developer">
         </label>
 
         <label class="field" data-field-key="dob">
@@ -130,7 +132,7 @@
 
         <label class="field span-2" data-field-key="email">
           <span>Email (Back side)</span>
-          <input type="email" id="email" maxlength="42" value="learner@example.com" placeholder="name@example.com">
+          <input type="email" id="email" maxlength="42" value="member@example.com" placeholder="name@example.com">
         </label>
 
         <label class="field span-2" data-field-key="address">
@@ -276,8 +278,8 @@
         </div>
 
         <label class="check-row span-2">
-          <input type="checkbox" id="watermark" checked>
-          <span>Show diagonal “SAMPLE CARD” watermark</span>
+          <input type="checkbox" id="watermark">
+          <span>Show diagonal watermark overlay</span>
         </label>
       </div>
     </section>
@@ -512,7 +514,7 @@
           <div class="designer-canvas show-grid" id="designerCanvas">
             <img class="canvas-bg-img hidden" id="canvasBgImg" alt="Uploaded blank template background">
             <div class="canvas-empty-hint" id="canvasEmptyHint">
-              Upload a blank image from the left panel<br>or start adding fields, photo &amp; barcode directly
+              Upload a blank image from Format Setup<br>or start adding fields, photo &amp; barcode directly
             </div>
             <div class="canvas-elements" id="canvasElements"></div>
           </div>
@@ -556,7 +558,7 @@
 
           <label class="field span-2" id="inspTextWrap">
             <span id="inspTextLabel">Text / Placeholder</span>
-            <textarea id="inspText" rows="2" maxlength="400"></textarea>
+            <textarea id="inspText" rows="2" maxlength="2953"></textarea>
           </label>
 
           <div class="span-2 hidden" id="inspImageWrap">
@@ -821,12 +823,12 @@
         <div class="section-head">
           <div>
             <h2>QR Code Reader (from Image)</h2>
-            <p class="hint">Upload, drag &amp; drop, or paste (Ctrl+V / Cmd+V) any image containing a QR code.</p>
+            <p class="hint">Upload, drag &amp; drop, or paste (Ctrl+V / Cmd+V) any image with a QR code. Works 100% offline in all browsers.</p>
           </div>
         </div>
 
         <label class="file-drop qr-drop" for="qrReadInput" id="qrDropZone">
-          <input type="file" id="qrReadInput" accept="image/png,image/jpeg,image/webp,image/gif">
+          <input type="file" id="qrReadInput" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/bmp">
           <span id="qrReadLabel">Click, drop image here, or paste screenshot to scan QR</span>
         </label>
 
@@ -836,9 +838,10 @@
 
         <div class="mt-8">
           <div class="mini-head">Decoded Result</div>
-          <textarea id="qrReadResult" rows="4" readonly placeholder="Scanned QR text will appear here..."></textarea>
+          <textarea id="qrReadResult" rows="5" readonly placeholder="Scanned QR text will appear here..."></textarea>
           <div class="topbar-actions mt-6">
             <button type="button" class="btn btn-secondary btn-sm" id="btnCopyQrResult" disabled>Copy Text</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnClearQrResult" disabled>Clear</button>
             <a id="btnOpenQrLink" class="btn btn-primary btn-sm hidden" target="_blank" rel="noopener noreferrer">Open Link</a>
           </div>
           <div id="qrReadStatus" class="hint mt-6"></div>
@@ -849,13 +852,31 @@
         <div class="section-head">
           <div>
             <h2>Quick QR Code Generator</h2>
-            <p class="hint">Generate a crisp vector QR SVG from any text or Hindi/Unicode string.</p>
+            <p class="hint">Supports Versions 1–40 (up to <strong>2,953 bytes</strong> UTF-8 text, JSON, URLs, or Hindi/Unicode).</p>
           </div>
         </div>
         <div class="field-grid">
           <label class="field span-2">
             <span>QR Text / URL / Data</span>
-            <textarea id="toolQrText" rows="3" placeholder="Enter text, URL, ID details...">https://example.com/id/1234-0101-9876</textarea>
+            <textarea id="toolQrText" rows="5" maxlength="2953" placeholder="Enter short or large text, JSON, URL, vCard, or Unicode/Hindi data...">https://example.com/id/ID-2026-0001</textarea>
+          </label>
+          <label class="field">
+            <span>Error Correction (ECC)</span>
+            <select id="toolQrEcc">
+              <option value="L">L — 7% (Max 2,953 bytes)</option>
+              <option value="M" selected>M — 15% (Max 2,331 bytes)</option>
+              <option value="Q">Q — 25% (Max 1,663 bytes)</option>
+              <option value="H">H — 30% (Max 1,273 bytes)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>PNG Export Size</span>
+            <select id="toolQrPngSize">
+              <option value="auto" selected>Auto Crisp (Best for large QR)</option>
+              <option value="600">600 × 600 px</option>
+              <option value="1200">1200 × 1200 px</option>
+              <option value="2000">2000 × 2000 px</option>
+            </select>
           </label>
           <label class="field">
             <span>Foreground Color</span>
@@ -866,6 +887,7 @@
             <input type="color" id="toolQrBg" value="#ffffff">
           </label>
         </div>
+        <div id="toolQrMeta" class="qr-meta-bar mt-6">Ready</div>
         <div class="qr-gen-preview mt-8" id="toolQrPreview"></div>
         <div class="topbar-actions mt-8">
           <button type="button" class="btn btn-secondary btn-sm" id="btnDownloadToolQrSvg">Download SVG</button>
@@ -891,8 +913,86 @@
     </div>
   </div>
 
+  <!-- ==================== MODAL: WHITELABEL BRANDING ==================== -->
+  <div class="modal-backdrop hidden" id="brandingModal" role="dialog" aria-modal="true" aria-label="Whitelabel branding settings">
+    <div class="modal-card modal-wide">
+      <div class="section-head">
+        <h2>Whitelabel Branding</h2>
+        <button type="button" class="icon-mini-btn" id="btnCloseBrandingModal">×</button>
+      </div>
+      <p class="hint">Customize app name, logo, colors, footer, and default built-in card branding. Saved in <code>data/settings.json</code>.</p>
+      <div class="field-grid mt-8">
+        <label class="field">
+          <span>Application Name</span>
+          <input type="text" id="brandInputAppName" maxlength="60" placeholder="ID Card Studio">
+        </label>
+        <label class="field">
+          <span>Badge Initials (if no logo)</span>
+          <input type="text" id="brandInputBadgeText" maxlength="4" placeholder="ID">
+        </label>
+        <label class="field span-2">
+          <span>Tagline / Subtitle</span>
+          <input type="text" id="brandInputTagline" maxlength="120" placeholder="Custom Card Designer, Bulk Import &amp; QR Studio">
+        </label>
+        <div class="field span-2">
+          <span>Custom Brand Logo (PNG / WebP / JPG)</span>
+          <div class="element-image-row">
+            <div class="checker-thumb" id="brandLogoThumb">ID</div>
+            <label class="file-drop compact-drop" for="brandLogoInput" style="flex:1;">
+              <input type="file" id="brandLogoInput" accept="image/png,image/jpeg,image/webp,image/gif">
+              <span id="brandLogoLabel">Upload custom brand logo</span>
+            </label>
+            <button type="button" class="btn btn-ghost btn-sm" id="btnClearBrandLogo">Remove</button>
+          </div>
+        </div>
+        <label class="field">
+          <span>Primary Brand Color</span>
+          <input type="color" id="brandInputPrimaryColor" value="#1d4ed8">
+        </label>
+        <label class="field">
+          <span>Accent Color</span>
+          <input type="color" id="brandInputAccentColor" value="#0284c7">
+        </label>
+        <label class="field span-2">
+          <span>App Footer / Copyright Text (optional)</span>
+          <input type="text" id="brandInputFooterText" maxlength="140" placeholder="e.g. © 2026 Your Company Name • All rights reserved">
+        </label>
+        <label class="field span-2">
+          <span>Default Organization Name (Built-in Card)</span>
+          <input type="text" id="brandInputDefaultOrg" maxlength="60" placeholder="Acme Organization">
+        </label>
+        <label class="field">
+          <span>Card Footer Strip Text</span>
+          <input type="text" id="brandInputCardFooter" maxlength="80" placeholder="OFFICIAL IDENTITY CARD">
+        </label>
+        <label class="field">
+          <span>Header Pill Badge (optional)</span>
+          <input type="text" id="brandInputSampleBadge" maxlength="16" placeholder="Leave blank to hide">
+        </label>
+        <label class="field">
+          <span>Watermark Text</span>
+          <input type="text" id="brandInputWatermarkText" maxlength="32" placeholder="SAMPLE CARD">
+        </label>
+        <label class="check-row" style="align-self:end;padding-bottom:8px;">
+          <input type="checkbox" id="brandInputDefaultWatermark">
+          <span>Enable watermark by default</span>
+        </label>
+      </div>
+      <div class="modal-footer mt-8" style="justify-content:space-between;">
+        <button type="button" class="btn btn-danger-ghost" id="btnResetBranding">Reset Defaults</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-ghost" id="btnCancelBrandingModal">Cancel</button>
+          <button type="button" class="btn btn-primary" id="btnSaveBranding">Save Branding</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer id="appFooter" class="app-footer hidden"></footer>
+
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
+  <script src="vendor/jsQR.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 {
-  "name": "generic-id-card-maker",
-  "version": "1.0.0",
-  "description": "Generic ID card maker built with Node.js (zero external dependencies) for learning form handling, live preview, size adjustment, and dynamic image generation.",
+  "name": "id-card-studio",
+  "version": "2.0.0",
+  "description": "Whitelabel, zero-dependency Node.js ID Card Studio with custom format designer, bulk Excel/CSV import, offline QR reader, and high-capacity QR generator (Versions 1-40).",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

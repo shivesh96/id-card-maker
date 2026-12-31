@@ -4,16 +4,65 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { buildQrSvgPath, renderStandaloneQrSvg } = require('./lib/qr');
+const { buildQrSvgPath, renderStandaloneQrSvg, MAX_BYTE_CAPACITY } = require('./lib/qr');
 const { buildXlsxBuffer, parseXlsxBuffer, parseCsvText } = require('./lib/xlsx');
 
+// Load optional .env file without external dependencies
+function loadEnvFile() {
+  const envPath = path.resolve(__dirname, '.env');
+  if (!fs.existsSync(envPath)) return;
+  try {
+    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith('#')) continue;
+      const eq = line.indexOf('=');
+      if (eq === -1) continue;
+      const key = line.slice(0, eq).trim();
+      let val = line.slice(eq + 1).trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1);
+      }
+      if (key && !Object.prototype.hasOwnProperty.call(process.env, key)) {
+        process.env[key] = val;
+      }
+    }
+  } catch {
+    // Ignore unreadable .env
+  }
+}
+loadEnvFile();
+
 const PORT = Number(process.env.PORT) || 3000;
+const HOST = String(process.env.HOST || '0.0.0.0').trim() || '0.0.0.0';
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const TEMPLATES_DIR = path.resolve(__dirname, 'templates');
 const SAVED_CARDS_DIR = path.resolve(__dirname, 'saved_cards');
 const DATA_DIR = path.resolve(__dirname, 'data');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const MAX_BODY_BYTES = 40 * 1024 * 1024; // 40 MB limit for templates / bulk imports with base64 images
+
+const DEFAULT_BRANDING = {
+  appName: 'ID Card Studio',
+  tagline: 'Custom Card Designer, Bulk Import & QR Studio',
+  badgeText: 'ID',
+  logoDataUrl: '',
+  primaryColor: '#1d4ed8',
+  accentColor: '#0284c7',
+  footerText: '',
+  defaultOrgName: 'Acme Organization',
+  cardFooterText: 'OFFICIAL IDENTITY CARD • RETURN IF FOUND',
+  sampleBadgeText: '',
+  watermarkText: 'SAMPLE CARD',
+  defaultWatermark: false
+};
+
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()'
+};
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -123,7 +172,7 @@ function sanitizeElement(el, idx) {
     type,
     fieldKey: sanitizeFieldKey(el.fieldKey) || (type === 'barcode' ? 'idCode' : type === 'qr' ? '__static__' : 'fullName'),
     label: String(el.label ?? '').slice(0, 60),
-    text: String(el.text ?? '').slice(0, 400),
+    text: String(el.text ?? '').slice(0, type === 'qr' ? 2953 : 600),
     x: Number(x.toFixed(2)),
     y: Number(y.toFixed(2)),
     w: Number(w.toFixed(2)),
@@ -238,23 +287,77 @@ function sanitizeFolderName(raw) {
   return cleaned;
 }
 
+function sanitizeBranding(raw, fallback = DEFAULT_BRANDING) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const fb = fallback && typeof fallback === 'object' ? fallback : DEFAULT_BRANDING;
+  const pickStr = (k, maxLen) => {
+    if (Object.prototype.hasOwnProperty.call(src, k)) {
+      return String(src[k] ?? '').trim().slice(0, maxLen);
+    }
+    return String(fb[k] ?? DEFAULT_BRANDING[k] ?? '').trim().slice(0, maxLen);
+  };
+  const appName = pickStr('appName', 60) || DEFAULT_BRANDING.appName;
+  const primaryColor = sanitizeColor(
+    Object.prototype.hasOwnProperty.call(src, 'primaryColor') ? src.primaryColor : fb.primaryColor,
+    DEFAULT_BRANDING.primaryColor
+  );
+  const accentColor = sanitizeColor(
+    Object.prototype.hasOwnProperty.call(src, 'accentColor') ? src.accentColor : fb.accentColor,
+    DEFAULT_BRANDING.accentColor
+  );
+  const logoDataUrl = Object.prototype.hasOwnProperty.call(src, 'logoDataUrl')
+    ? sanitizeImageDataUrl(src.logoDataUrl)
+    : sanitizeImageDataUrl(fb.logoDataUrl);
+
+  return {
+    appName,
+    tagline: pickStr('tagline', 120),
+    badgeText: (pickStr('badgeText', 4) || 'ID').toUpperCase(),
+    logoDataUrl,
+    primaryColor: primaryColor === 'transparent' ? DEFAULT_BRANDING.primaryColor : primaryColor,
+    accentColor: accentColor === 'transparent' ? DEFAULT_BRANDING.accentColor : accentColor,
+    footerText: pickStr('footerText', 140),
+    defaultOrgName: pickStr('defaultOrgName', 60) || DEFAULT_BRANDING.defaultOrgName,
+    cardFooterText: pickStr('cardFooterText', 80),
+    sampleBadgeText: pickStr('sampleBadgeText', 16),
+    watermarkText: pickStr('watermarkText', 32) || DEFAULT_BRANDING.watermarkText,
+    defaultWatermark: Object.prototype.hasOwnProperty.call(src, 'defaultWatermark')
+      ? Boolean(src.defaultWatermark)
+      : Boolean(fb.defaultWatermark)
+  };
+}
+
 function loadSettings() {
   try {
-    if (!fs.existsSync(SETTINGS_FILE)) return { defaultTemplateId: 'builtin' };
+    if (!fs.existsSync(SETTINGS_FILE)) {
+      return { defaultTemplateId: 'builtin', branding: { ...DEFAULT_BRANDING } };
+    }
     const raw = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
-    const id = String(raw.defaultTemplateId || 'builtin').trim();
-    return { defaultTemplateId: id === 'builtin' ? 'builtin' : sanitizeTemplateId(id) };
+    const rawId = String(raw.defaultTemplateId || 'builtin').trim();
+    const defaultTemplateId = rawId === 'builtin' ? 'builtin' : (sanitizeFieldKey(rawId) || 'builtin');
+    return {
+      defaultTemplateId,
+      branding: sanitizeBranding(raw.branding, DEFAULT_BRANDING),
+      updatedAt: raw.updatedAt || null
+    };
   } catch {
-    return { defaultTemplateId: 'builtin' };
+    return { defaultTemplateId: 'builtin', branding: { ...DEFAULT_BRANDING } };
   }
 }
 
 function saveSettings(next) {
   ensureDir(DATA_DIR);
   const current = loadSettings();
-  const id = next?.defaultTemplateId ? String(next.defaultTemplateId).trim() : current.defaultTemplateId;
+  const hasTplId = next && Object.prototype.hasOwnProperty.call(next, 'defaultTemplateId');
+  const rawId = hasTplId ? String(next.defaultTemplateId || 'builtin').trim() : current.defaultTemplateId;
+  const defaultTemplateId = rawId === 'builtin' ? 'builtin' : (sanitizeFieldKey(rawId) || 'builtin');
+  const branding = next && next.resetBranding
+    ? { ...DEFAULT_BRANDING }
+    : sanitizeBranding(next?.branding, current.branding);
+
   const settings = {
-    defaultTemplateId: id === 'builtin' ? 'builtin' : (sanitizeFieldKey(id) || 'builtin'),
+    defaultTemplateId,
+    branding,
     updatedAt: new Date().toISOString()
   };
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(settings, null, 2), 'utf8');
@@ -728,7 +831,7 @@ function renderCustomCardSvg(input, rawTemplate) {
       if (hasBg) {
         parts.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${rad.toFixed(2)}" ry="${rad.toFixed(2)}" fill="${el.bgColor}"/>`);
       }
-      parts.push(buildQrSvgPath(qrText, innerX, innerY, innerW, innerH, fg, 2));
+      parts.push(buildQrSvgPath(qrText, innerX, innerY, innerW, innerH, fg, 3, { ecc: 'M', autoFallbackEcc: true }));
       if (hasBorder) {
         parts.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${rad.toFixed(2)}" ry="${rad.toFixed(2)}" fill="none" stroke="${el.borderColor}" stroke-width="${bw.toFixed(2)}"/>`);
       }
@@ -786,7 +889,8 @@ function renderCustomCardSvg(input, rawTemplate) {
   });
 
   if (input.watermark === true) {
-    body.push(`<g opacity="0.065" transform="translate(${width / 2}, ${height / 2}) rotate(-22)"><text x="0" y="0" text-anchor="middle" font-family="${FONT_STACKS.sans}" font-size="${Math.round(Math.min(width, height) * 0.14)}" font-weight="800" letter-spacing="8" fill="#0f172a">SAMPLE CARD</text></g>`);
+    const wmText = safeText(input.watermarkText || loadSettings().branding?.watermarkText, 32, 'SAMPLE CARD');
+    body.push(`<g opacity="0.065" transform="translate(${width / 2}, ${height / 2}) rotate(-22)"><text x="0" y="0" text-anchor="middle" font-family="${FONT_STACKS.sans}" font-size="${Math.round(Math.min(width, height) * 0.14)}" font-weight="800" letter-spacing="8" fill="#0f172a">${escapeXml(wmText)}</text></g>`);
   }
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
@@ -804,33 +908,52 @@ function renderCardSvg(input) {
   const scale = Math.min(width / 1011, height / 638);
   const rx = Math.round(Math.min(width, height) * (radiusPct / 100));
 
-  const orgName = safeText(input.orgName, 40, 'Cybolite Techservices Private Limited');
+  const branding = loadSettings().branding || DEFAULT_BRANDING;
+  const orgName = safeText(input.orgName, 48, branding.defaultOrgName || 'Acme Organization');
   const cardType = safeText(input.cardType, 24, 'MEMBER ID CARD');
-  const fullName = safeText(input.fullName, 36, 'Shivesh Chandra');
-  const idCode = safeText(input.idCode, 20, '1234-0101-9876');
-  const role = safeText(input.role, 32, 'Software Learner');
-  const dob = safeText(input.dob, 20, '1989-11-04');
+  const fullName = safeText(input.fullName, 36, 'Alex Morgan');
+  const idCode = safeText(input.idCode, 20, 'ID-2026-0001');
+  const role = safeText(input.role, 32, 'Team Member');
+  const dob = safeText(input.dob, 20, '1995-06-15');
   const validThru = safeText(input.validThru, 20, '2028-12');
   const groupInfo = safeText(input.groupInfo, 16, 'O+');
-  const phone = safeText(input.phone, 20, '+91 90000 00000');
-  const email = safeText(input.email, 42, 'learner@example.com');
-  const address = safeText(input.address, 120, 'Cybolite , Saharsa, Bihar 852201');
-  const notes = safeText(input.notes, 160, 'Sample ID card created for personal learning and UI testing. Not a government-issued document.');
+  const phone = safeText(input.phone, 20, '+1 (555) 010-0100');
+  const email = safeText(input.email, 42, 'member@example.com');
+  const address = safeText(input.address, 120, '100 Main Street, Suite 200, Metro City 10001');
+  const notes = safeText(input.notes, 160, 'This card remains the property of the issuing organization. If found, please return to the address above.');
+  const cardFooterText = safeText(input.cardFooterText ?? branding.cardFooterText, 80, '');
+  const sampleBadgeText = safeText(input.sampleBadgeText ?? branding.sampleBadgeText, 16, '');
+  const watermarkText = safeText(input.watermarkText ?? branding.watermarkText, 32, 'SAMPLE CARD');
   const photoDataUrl = sanitizeImageDataUrl(input.photoDataUrl);
   const photoZoom = clamp(input.photoZoom, 1, 2.5, 1);
   const photoOffsetY = clamp(input.photoOffsetY, -40, 40, 0);
-  const watermarkEnabled = input.watermark !== false;
+  const watermarkEnabled = input.watermark === true;
 
   const isPortrait = height > width * 1.05;
   const headerH = Math.round(height * (isPortrait ? 0.17 : 0.22));
-  const footerH = Math.round(height * 0.068);
+  const footerH = cardFooterText ? Math.round(height * 0.068) : Math.round(height * 0.025);
   const pad = Math.round(Math.min(width, height) * 0.055);
   const fontFamily = "Inter, 'Segoe UI', Arial, sans-serif";
 
   const watermarkSvg = watermarkEnabled
     ? `<g opacity="0.065" transform="translate(${width / 2}, ${height / 2}) rotate(-22)">
-         <text x="0" y="0" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.round(Math.min(width, height) * 0.14)}" font-weight="800" letter-spacing="8" fill="${theme.primary}">SAMPLE CARD</text>
+         <text x="0" y="0" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.round(Math.min(width, height) * 0.14)}" font-weight="800" letter-spacing="8" fill="${theme.primary}">${escapeXml(watermarkText)}</text>
        </g>`
+    : '';
+  const footerLabelSvg = cardFooterText
+    ? `<text x="${width / 2}" y="${height - footerH + Math.round(footerH * 0.62)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(16 * scale))}" font-weight="700" letter-spacing="1.6" fill="#e2e8f0">${escapeXml(cardFooterText.toUpperCase())}</text>`
+    : '';
+  const orgFontSize = orgName.length > 32
+    ? Math.max(13, Math.round(23 * scale))
+    : orgName.length > 24
+      ? Math.max(14, Math.round(27 * scale))
+      : Math.max(15, Math.round(33 * scale));
+  const backOrgFontSize = orgName.length > 30
+    ? Math.max(13, Math.round(21 * scale))
+    : Math.max(16, Math.round(28 * scale));
+  const badgePillSvg = sampleBadgeText
+    ? `<rect x="${width - pad - Math.round(132 * scale)}" y="${Math.round(headerH * 0.3)}" width="${Math.round(132 * scale)}" height="${Math.round(headerH * 0.4)}" rx="${Math.round(headerH * 0.2)}" fill="#ffffff" fill-opacity="0.18"/>
+    <text x="${width - pad - Math.round(66 * scale)}" y="${Math.round(headerH * 0.56)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(15 * scale))}" font-weight="800" letter-spacing="1.2" fill="#ffffff">${escapeXml(sampleBadgeText.toUpperCase())}</text>`
     : '';
 
   if (side === 'back') {
@@ -853,7 +976,7 @@ function renderCardSvg(input) {
   <g clip-path="url(#cardClip)">
     <rect width="${width}" height="${height}" fill="#ffffff"/>
     <rect width="${width}" height="${backHeaderH}" fill="url(#hdrGrad)"/>
-    <text x="${pad}" y="${Math.round(backHeaderH * 0.62)}" font-family="${fontFamily}" font-size="${Math.max(16, Math.round(28 * scale))}" font-weight="700" letter-spacing="1.2" fill="#ffffff">${escapeXml(orgName.toUpperCase())}</text>
+    <text x="${pad}" y="${Math.round(backHeaderH * 0.62)}" font-family="${fontFamily}" font-size="${backOrgFontSize}" font-weight="700" letter-spacing="1.2" fill="#ffffff">${escapeXml(orgName.toUpperCase())}</text>
     <text x="${width - pad}" y="${Math.round(backHeaderH * 0.6)}" text-anchor="end" font-family="${fontFamily}" font-size="${Math.max(11, Math.round(18 * scale))}" font-weight="600" letter-spacing="1.4" fill="${theme.accent}">CARD INFO</text>
 
     ${watermarkSvg}
@@ -874,7 +997,7 @@ function renderCardSvg(input) {
     <text x="${width - pad - Math.round(120 * scale)}" y="${height - footerH - Math.round(22 * scale)}" text-anchor="middle" font-family="${fontFamily}" font-size="${fsSmall}" font-weight="600" fill="${theme.muted}">Authorized Signatory</text>
 
     <rect x="0" y="${height - footerH}" width="${width}" height="${footerH}" fill="${theme.primary}"/>
-    <text x="${width / 2}" y="${height - footerH + Math.round(footerH * 0.62)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(16 * scale))}" font-weight="700" letter-spacing="1.6" fill="#e2e8f0">SAMPLE LEARNING CARD • NOT A GOVERNMENT ID</text>
+    ${footerLabelSvg}
   </g>
   <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${rx}" ry="${rx}" fill="none" stroke="#cbd5e1" stroke-width="2"/>
 </svg>`;
@@ -884,6 +1007,11 @@ function renderCardSvg(input) {
   const logoSize = Math.round(headerH * 0.56);
   const logoX = pad;
   const logoY = Math.round((headerH - logoSize) / 2);
+  const logoInnerSvg = branding.logoDataUrl
+    ? `<rect x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" rx="${Math.round(logoSize * 0.22)}" fill="#ffffff" fill-opacity="0.92"/>
+    <image href="${branding.logoDataUrl}" x="${logoX + Math.round(logoSize * 0.1)}" y="${logoY + Math.round(logoSize * 0.1)}" width="${Math.round(logoSize * 0.8)}" height="${Math.round(logoSize * 0.8)}" preserveAspectRatio="xMidYMid meet"/>`
+    : `<rect x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" rx="${Math.round(logoSize * 0.22)}" fill="#ffffff" fill-opacity="0.18"/>
+    <text x="${logoX + logoSize / 2}" y="${logoY + logoSize / 2 + Math.round(logoSize * 0.16)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.round(logoSize * 0.42)}" font-weight="800" fill="#ffffff">${escapeXml(getInitials(orgName, branding.badgeText || 'ID'))}</text>`;
 
   let bodySvg = '';
   if (isPortrait) {
@@ -1004,48 +1132,57 @@ function renderCardSvg(input) {
     <rect width="${width}" height="${headerH}" fill="url(#hdrGrad)"/>
     <circle cx="${width - Math.round(30 * scale)}" cy="${Math.round(headerH * 0.15)}" r="${Math.round(headerH * 0.9)}" fill="${theme.accent}" fill-opacity="0.18"/>
 
-    <rect x="${logoX}" y="${logoY}" width="${logoSize}" height="${logoSize}" rx="${Math.round(logoSize * 0.22)}" fill="#ffffff" fill-opacity="0.18"/>
-    <text x="${logoX + logoSize / 2}" y="${logoY + logoSize / 2 + Math.round(logoSize * 0.16)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.round(logoSize * 0.42)}" font-weight="800" fill="#ffffff">${escapeXml(getInitials(orgName, 'AC'))}</text>
+    ${logoInnerSvg}
 
-    <text x="${logoX + logoSize + Math.round(20 * scale)}" y="${Math.round(headerH * 0.46)}" font-family="${fontFamily}" font-size="${Math.max(15, Math.round(33 * scale))}" font-weight="800" letter-spacing="1" fill="#ffffff">${escapeXml(orgName.toUpperCase())}</text>
+    <text x="${logoX + logoSize + Math.round(20 * scale)}" y="${Math.round(headerH * 0.46)}" font-family="${fontFamily}" font-size="${orgFontSize}" font-weight="800" letter-spacing="1" fill="#ffffff">${escapeXml(orgName.toUpperCase())}</text>
     <text x="${logoX + logoSize + Math.round(20 * scale)}" y="${Math.round(headerH * 0.74)}" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(18 * scale))}" font-weight="600" letter-spacing="2" fill="${theme.accent}">${escapeXml(cardType.toUpperCase())}</text>
 
-    <rect x="${width - pad - Math.round(124 * scale)}" y="${Math.round(headerH * 0.3)}" width="${Math.round(124 * scale)}" height="${Math.round(headerH * 0.4)}" rx="${Math.round(headerH * 0.2)}" fill="#ffffff" fill-opacity="0.18"/>
-    <text x="${width - pad - Math.round(62 * scale)}" y="${Math.round(headerH * 0.56)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(16 * scale))}" font-weight="800" letter-spacing="1.4" fill="#ffffff">SAMPLE</text>
+    ${badgePillSvg}
 
     ${watermarkSvg}
     ${bodySvg}
 
     <rect x="0" y="${height - footerH}" width="${width}" height="${footerH}" fill="${theme.primary}"/>
-    <text x="${width / 2}" y="${height - footerH + Math.round(footerH * 0.62)}" text-anchor="middle" font-family="${fontFamily}" font-size="${Math.max(10, Math.round(16 * scale))}" font-weight="700" letter-spacing="1.6" fill="#e2e8f0">SAMPLE LEARNING CARD • NOT A GOVERNMENT ID</text>
+    ${footerLabelSvg}
   </g>
   <rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="${rx}" ry="${rx}" fill="none" stroke="#cbd5e1" stroke-width="2"/>
 </svg>`;
 }
 
-function sendJson(res, status, data) {
+function sendJson(res, status, data, headOnly = false) {
   const payload = JSON.stringify(data);
   res.writeHead(status, {
+    ...SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(payload)
+    'Content-Length': Buffer.byteLength(payload),
+    'Cache-Control': 'no-store'
   });
-  res.end(payload);
+  res.end(headOnly ? undefined : payload);
 }
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
     req.on('data', (chunk) => {
+      if (settled) return;
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(new Error('Payload too large'));
-        req.destroy();
+        fail(new Error('Payload too large'));
+        req.resume();
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       try {
         const raw = Buffer.concat(chunks).toString('utf8');
         resolve(raw ? JSON.parse(raw) : {});
@@ -1053,49 +1190,77 @@ function readJsonBody(req) {
         reject(new Error('Invalid JSON payload'));
       }
     });
-    req.on('error', reject);
+    req.on('error', fail);
   });
 }
 
-function serveStatic(reqPath, res) {
-  const safePath = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+function serveStatic(reqPath, res, headOnly = false) {
+  let decodedPath = reqPath;
+  try {
+    decodedPath = decodeURIComponent(reqPath);
+  } catch {
+    sendJson(res, 400, { error: 'Invalid path' }, headOnly);
+    return;
+  }
+  const safePath = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/, '');
   const fullPath = path.resolve(PUBLIC_DIR, safePath);
 
   if (fullPath !== PUBLIC_DIR && !fullPath.startsWith(PUBLIC_DIR + path.sep)) {
-    sendJson(res, 403, { error: 'Forbidden' });
+    sendJson(res, 403, { error: 'Forbidden' }, headOnly);
     return;
   }
 
   fs.readFile(fullPath, (err, content) => {
     if (err) {
-      if (err.code === 'ENOENT') {
-        sendJson(res, 404, { error: 'Not found' });
+      if (err.code === 'ENOENT' || err.code === 'EISDIR') {
+        sendJson(res, 404, { error: 'Not found' }, headOnly);
         return;
       }
-      sendJson(res, 500, { error: 'Internal server error' });
+      sendJson(res, 500, { error: 'Internal server error' }, headOnly);
       return;
     }
     const ext = path.extname(fullPath).toLowerCase();
+    const isVendor = safePath.startsWith('vendor/');
     res.writeHead(200, {
+      ...SECURITY_HEADERS,
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache'
+      'Content-Length': content.length,
+      'Cache-Control': isVendor ? 'public, max-age=86400' : 'no-cache'
     });
-    res.end(content);
+    res.end(headOnly ? undefined : content);
   });
 }
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  let url;
+  try {
+    url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  } catch {
+    sendJson(res, 400, { error: 'Malformed request URL' });
+    return;
+  }
+  const isHead = req.method === 'HEAD';
+  const isGetOrHead = req.method === 'GET' || isHead;
 
-  if (req.method === 'GET' && url.pathname === '/api/health') {
-    sendJson(res, 200, { status: 'ok', service: 'generic-id-card-maker', node: process.version });
+  if (isGetOrHead && url.pathname === '/api/health') {
+    const branding = loadSettings().branding;
+    sendJson(res, 200, {
+      status: 'ok',
+      service: branding.appName,
+      version: '2.0.0',
+      qrMaxBytes: MAX_BYTE_CAPACITY.L,
+      node: process.version
+    }, isHead);
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/api/templates') {
     try {
       const settings = loadSettings();
-      sendJson(res, 200, { templates: listSavedTemplates(), defaultTemplateId: settings.defaultTemplateId });
+      sendJson(res, 200, {
+        templates: listSavedTemplates(),
+        defaultTemplateId: settings.defaultTemplateId
+      });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
     }
@@ -1113,7 +1278,8 @@ const server = http.createServer(async (req, res) => {
       const saved = saveSettings(payload);
       sendJson(res, 200, saved);
     } catch (err) {
-      sendJson(res, 400, { error: err.message });
+      const status = err.message === 'Payload too large' ? 413 : 400;
+      sendJson(res, status, { error: err.message });
     }
     return;
   }
@@ -1121,18 +1287,43 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/api/qr-svg') {
     try {
       const payload = await readJsonBody(req);
-      const text = String(payload.text ?? '').slice(0, 500) || 'ID-CARD';
-      const sizePx = clamp(payload.sizePx, 80, 1200, 280);
+      const rawText = payload.text === undefined || payload.text === null ? '' : String(payload.text);
+      const text = rawText.length > 0 ? rawText : 'ID-CARD';
+      const sizePx = clamp(payload.sizePx, 80, 2400, 320);
       const fg = sanitizeColor(payload.color, '#0f172a');
       const bg = sanitizeColor(payload.bgColor, '#ffffff');
-      const svg = renderStandaloneQrSvg(text, sizePx, fg === 'transparent' ? '#0f172a' : fg, bg);
+      const ecc = String(payload.ecc || 'M').toUpperCase();
+      const autoFallbackEcc = payload.autoFallbackEcc !== false;
+      const quietModules = Number.isInteger(Number(payload.quietModules))
+        ? Math.max(0, Math.min(8, Number(payload.quietModules)))
+        : 4;
+      const result = renderStandaloneQrSvg(
+        text,
+        sizePx,
+        fg === 'transparent' ? '#0f172a' : fg,
+        bg,
+        { ecc, strict: true, autoFallbackEcc, quietModules }
+      );
       res.writeHead(200, {
+        ...SECURITY_HEADERS,
         'Content-Type': 'image/svg+xml; charset=utf-8',
-        'Cache-Control': 'no-store'
+        'Content-Length': Buffer.byteLength(result.svg),
+        'Cache-Control': 'no-store',
+        'X-QR-Version': String(result.version),
+        'X-QR-ECC': result.ecc,
+        'X-QR-Bytes': String(result.byteLength),
+        'X-QR-Modules': String(result.totalModules),
+        'X-QR-Truncated': result.truncated ? '1' : '0'
       });
-      res.end(svg);
+      res.end(result.svg);
     } catch (err) {
-      sendJson(res, 400, { error: err.message });
+      const status = err.message === 'Payload too large' ? 413 : 400;
+      sendJson(res, status, {
+        error: err.message,
+        code: err.code || 'QR_ERROR',
+        byteLength: err.byteLength,
+        maxBytes: err.maxBytes || MAX_BYTE_CAPACITY.L
+      });
     }
     return;
   }
@@ -1148,21 +1339,22 @@ const server = http.createServer(async (req, res) => {
       if (tplId === 'builtin') {
         const defs = getTemplateUsedFieldDefs(null);
         headers = [...defs.map((d) => d.key), 'photo'];
+        const branding = loadSettings().branding || DEFAULT_BRANDING;
         const defaults = {
-          orgName: 'Cybolite Techservices Private Limited',
+          orgName: branding.defaultOrgName || 'Acme Organization',
           cardType: 'MEMBER ID CARD',
-          fullName: 'Rahul Verma',
-          idCode: 'DEMO-2026-001',
-          role: 'Member',
-          dob: '1998-04-12',
+          fullName: 'Alex Morgan',
+          idCode: 'ID-2026-0001',
+          role: 'Team Member',
+          dob: '1995-06-15',
           validThru: '2028-12',
           groupInfo: 'O+',
-          phone: '+91 90000 00001',
-          email: 'rahul@example.com',
-          address: '101 Sample Street, Demo City 100001',
+          phone: '+1 (555) 010-0100',
+          email: 'member@example.com',
+          address: '100 Main Street, Suite 200, Metro City 10001',
           notes: 'Sample card row for bulk import.'
         };
-        sampleRow = [...defs.map((d) => defaults[d.key] || ''), 'rahul.jpg'];
+        sampleRow = [...defs.map((d) => defaults[d.key] || ''), 'alex.jpg'];
         fileBase = 'builtin-sample-format';
       } else {
         const tpl = loadTemplateById(tplId);
@@ -1360,6 +1552,10 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       fs.unlinkSync(filePath);
+      const currentSettings = loadSettings();
+      if (currentSettings.defaultTemplateId === templateMatch[1]) {
+        saveSettings({ defaultTemplateId: 'builtin' });
+      }
       sendJson(res, 200, { deleted: true, id: templateMatch[1] });
     } catch (err) {
       sendJson(res, 500, { error: err.message });
@@ -1406,8 +1602,10 @@ const server = http.createServer(async (req, res) => {
       const safeName = safeText(payload.idCode, 20, 'sample-card').replace(/[^A-Za-z0-9_-]/g, '_');
 
       res.writeHead(200, {
+        ...SECURITY_HEADERS,
         'Content-Type': 'image/svg+xml; charset=utf-8',
         'Content-Disposition': `inline; filename="${safeName}-${side}.svg"`,
+        'Content-Length': Buffer.byteLength(svg),
         'Cache-Control': 'no-store'
       });
       res.end(svg);
@@ -1418,14 +1616,28 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  if (req.method === 'GET') {
-    serveStatic(url.pathname, res);
+  if (isGetOrHead) {
+    serveStatic(url.pathname, res, isHead);
     return;
   }
 
   sendJson(res, 405, { error: 'Method not allowed' });
 });
 
-server.listen(PORT, () => {
-  console.log(`Generic ID Card Maker running at http://localhost:${PORT}`);
+server.on('error', (err) => {
+  console.error('Server failed to start:', err.message);
+  process.exit(1);
 });
+
+server.listen(PORT, HOST, () => {
+  const branding = loadSettings().branding;
+  console.log(`${branding.appName} running at http://localhost:${PORT} (bind: ${HOST})`);
+});
+
+function shutdown(signal) {
+  console.log(`\nReceived ${signal}, shutting down gracefully...`);
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(1), 5000).unref();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

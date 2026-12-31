@@ -54,7 +54,7 @@ if not exist "node_modules" (
 )
 
 echo.
-echo Starting application...
+echo Starting application (zero npm dependencies required)...
 call npm start
 
 pause

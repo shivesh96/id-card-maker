@@ -57,7 +57,7 @@ if [ ! -d "node_modules" ]; then
 fi
 
 echo ""
-echo "Starting application..."
+echo "Starting application (zero npm dependencies required)..."
 npm start
 
 # chmod +x start.sh
