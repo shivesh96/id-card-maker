@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -e
@@ -60,5 +59,9 @@ echo ""
 echo "Starting application (zero npm dependencies required)..."
 npm start
 
+
+# xattr -d com.apple.quarantine start.sh
 # chmod +x start.sh
 # ./start.sh
+# PORT=3097 bash ./start.sh
+
